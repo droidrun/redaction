@@ -1,8 +1,8 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/droidrun/redaction/main/assets/mobilerun-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/droidrun/redaction/main/assets/mobilerun.png" />
-    <img src="https://raw.githubusercontent.com/droidrun/redaction/main/assets/mobilerun.png" alt="Mobilerun" height="44" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/mobilerun-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/mobilerun.png" />
+    <img src="assets/mobilerun.png" alt="Mobilerun" height="44" />
   </picture>
 </p>
 
