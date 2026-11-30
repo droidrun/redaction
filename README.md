@@ -1,78 +1,174 @@
-# redaction
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/mobilerun-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/mobilerun.png" />
+    <img src="assets/mobilerun.png" alt="Mobilerun" height="44" />
+  </picture>
+</p>
 
-Secret detection and redaction for text and JSON values. One language-neutral spec, one
-implementation per language, identical output.
+<h1 align="center">redaction</h1>
 
-| directory | what | status |
-|---|---|---|
-| [`spec/`](spec) | the rules, word lists, thresholds and algorithms as data (`rules.json`, `keys.json`, `algorithms.json`), the normative [`SPEC.md`](spec/SPEC.md), JSON Schemas, conformance vectors, the recorded golden corpus, and [`INVENTORY.md`](spec/INVENTORY.md) (the secretlint rules and how each was ported) | this slice |
-| [`ts/`](ts) | `@droidrun/redaction` for Node/Bun, reads its rules from a copy of `spec/` | this slice |
-| [`python/`](python) | `droidrun-redaction`, the standard and the full tier ([`python/README.md`](python/README.md)) | this slice |
-| [`go/`](go) | `github.com/droidrun/redaction/go`, both tiers ([`go/README.md`](go/README.md)) | this slice |
-| [`tools/`](tools) | `lint-spec`, `sync-spec`, `gen-letters`, the corpus generator, the pack check, the cross-language differential test (`tools/diff`), `release-version` | this slice |
+<p align="center">
+  <strong>Secret and PII redaction for text and JSON: logs, traces and LLM prompts.</strong><br />
+  One language-neutral rule spec, three implementations (TypeScript, Python, Go), byte-identical output.
+</p>
 
-## How it fits together
+<div align="center">
 
-- A rule lives once, in `spec/`. A pattern is written in a portable grammar (SPEC.md section 2) that
-  JavaScript, Python and Go read the same way; what a pattern cannot say is a named algorithm,
-  specified step by step in SPEC.md and implemented in every language. No rule regex or word list
-  is written in `ts/`, `python/` or `go/`.
-- Each package embeds the spec (TypeScript: a generated module) and refuses to start on an empty rule
-  set. `tools/sync-spec` generates the embedded form and its hash from `spec/`; `tools/sync-spec --check`
-  fails CI and the release when one is stale.
-- `tools/lint-spec` checks the spec: JSON Schemas, the grammar ban list, static ReDoS analysis
-  (recheck), compilation in JavaScript, Python and Go, and a scaling test at 100 KB and 1 MB.
-- `spec/vectors/*.json` are the conformance cases for both tiers and both modes. The golden corpus
-  in `spec/corpus/` is the recorded output of the package before the move; the TypeScript test
-  replays it byte for byte.
-- `tools/diff` is the differential test: the same 19,000+ seeded cases (corpus families, every vector,
-  the secretlint fixtures, the attack units at small sizes, random mixes with astral characters and lone
-  surrogates) go through a TypeScript, a Python and a Go runner over one JSONL protocol
-  ([`tools/diff/protocol.ts`](tools/diff/protocol.ts)), and the outputs must be byte-identical (key
-  order counts, numbers are compared as doubles, hits as rule-id counts). Each runner prints its
-  capabilities first, so a tier a language does not have yet is skipped and is checked automatically as
-  soon as that language gets it. CI runs it as the `differential` job.
+<a href="https://github.com/droidrun/redaction/blob/main/spec/SPEC.md">📜 Spec</a> · <a href="https://github.com/droidrun/redaction/blob/main/SECURITY.md">🔒 Security policy</a> · <a href="https://docs.mobilerun.ai">📕 Mobilerun docs</a>
 
-## Commands
+[![CI](https://github.com/droidrun/redaction/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/droidrun/redaction/actions/workflows/ci.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/droidrun/redaction/go.svg)](https://pkg.go.dev/github.com/droidrun/redaction/go)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/droidrun/redaction/blob/main/LICENSE)
+[![Discord](https://img.shields.io/discord/1360219330318696488?color=white&label=Discord&logo=discord&logoColor=white)](https://discord.gg/ZZbKEZZkwK)
 
-```sh
-bun tools/diff/driver.ts                       # differential test (needs ts/, tools/ and python/ installed, go on the PATH)
-bun test tools/diff                            # the driver's own tests
-tools/release-version --check                  # npm, Python and Go carry one version
-cd ts && pnpm install --frozen-lockfile && pnpm run typecheck && pnpm test && pnpm run build
-cd tools && pnpm install --frozen-lockfile    # recheck, ajv for lint-spec
-bun tools/lint-spec.ts                         # needs python3 and go on the PATH
-bun tools/lint-spec.ts --self-test             # plants non-portable patterns, expects failures
-tools/sync-spec --check                        # generated spec files up to date
-bun tools/check-pack.ts                        # npm pack and import from the tarball
-bun tools/gen-letters.ts --check               # the Unicode 15.0.0 letter table (downloads UnicodeData.txt; CI runs it weekly and on release, not per pull request)
+[TypeScript](https://github.com/droidrun/redaction/blob/main/ts/README.md) · [Python](https://github.com/droidrun/redaction/blob/main/python/README.md) · [Go](https://github.com/droidrun/redaction/blob/main/go/README.md)
+
+</div>
+
+## What it catches
+
+Secrets are replaced with a placeholder of the form `[REDACTED:<rule>]`, for example `[REDACTED:generic-keyword]`.
+
+- Tokens and API keys of common providers (the full tier): AWS, GitHub, GitLab, Slack, Stripe, OpenAI, Anthropic, npm, 1Password and more. The list is in [`spec/INVENTORY.md`](spec/INVENTORY.md).
+- Private keys (PEM blocks), credential URIs and database connection strings.
+- JWTs and `Authorization`, `Bearer`, `Basic` and `Token` header values.
+- `password=`-style pairs in text, and the values of secret-named JSON keys (`password`, `api_key`, `x-auth-token`, `clientSecret`, …). Counts such as `max_tokens` stay.
+- With the opt-in `pii` option: email addresses, phone numbers, IP addresses and OTP codes.
+
+## Install
+
+### TypeScript
+
+The package is on GitHub Packages, not on the public npm registry. GitHub Packages needs a GitHub token with `read:packages` for every install, even though the package is public. Add two lines to your `.npmrc`:
+
+```ini
+@droidrun:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}
 ```
 
-The TypeScript package is documented in [`ts/README.md`](ts/README.md).
+Then, with `NODE_AUTH_TOKEN` set to that token:
 
-## Releasing
+```sh
+pnpm add @droidrun/redaction@0.4.1
+```
 
-One version number for all three packages: `ts/package.json` (npm), `python/pyproject.toml` (with its
-entry in `python/uv.lock`) and the `Version` constant of `go/version.go`. CI checks on every pull request
-that they are equal (`tools/release-version --check`).
+For Docker builds, see [`ts/README.md`](ts/README.md).
 
-1. **Bump PR.** On a branch from `main`: `tools/release-version X.Y.Z`, commit (`chore(redaction): release
-   X.Y.Z`), open a PR, get it reviewed and merged into `main`. Nothing else changes in that PR.
-2. **Tag.** Push the tag `vX.Y.Z` on the merge commit (`git tag vX.Y.Z <sha> && git push origin vX.Y.Z`). Only
-   the owner pushes release tags.
-3. **The workflow** (`publish.yml`, trigger: tag `v*`) has three jobs, each with only the permission it needs.
-   `check` (read only) verifies that the tag equals the version of all three packages and that the commit is on
-   `main`, then runs `sync-spec --check`, typecheck, tests, build, `lint-spec`, `gen-letters --check` (Unicode
-   table) and `check-pack`. `tag` (the only job with `contents: write`, no checkout and no install) pushes the
-   tag `go/vX.Y.Z` on the same commit through the API (the Go module lives in `go/`, so its tag carries the `go/`
-   prefix); a re-run finds an existing tag on the same commit, lightweight or annotated, and goes on; on another
-   commit it fails. `publish` (`packages: write`) builds and publishes the npm package. The Go tag comes first
-   because a tag step can be re-run and an npm publish cannot.
-   **If `publish` reports a failure, check the registry before re-running**: an upload that succeeded before the
-   failure was reported makes a re-run fail on the existing version (`npm view @droidrun/redaction@X.Y.Z
-   --registry https://npm.pkg.github.com`); then the release is done and nothing is published twice.
-4. **Python** is not published to an index. Consumers pin the full commit SHA of the release commit
-   (`git = "https://github.com/droidrun/redaction.git"`, `rev = "<40-character SHA>"`, `subdirectory = "python"`, see
-   [`python/README.md`](python/README.md)).
-5. **Go** consumers use `github.com/droidrun/redaction/go@vX.Y.Z`, resolved by the public Go proxy.
+### Python
 
+The package is not on a package index. Install it from Git, pinned to the full commit SHA of the `v0.4.1` tag:
+
+```toml
+[project]
+dependencies = ["droidrun-redaction"]
+
+[tool.uv.sources]
+droidrun-redaction = { git = "https://github.com/droidrun/redaction.git", rev = "314fbcb38bcfd94066b264cdca841c99dc7b46c6", subdirectory = "python" }
+```
+
+With pip:
+
+```sh
+pip install "droidrun-redaction @ git+https://github.com/droidrun/redaction.git@314fbcb38bcfd94066b264cdca841c99dc7b46c6#subdirectory=python"
+```
+
+### Go
+
+```sh
+go get github.com/droidrun/redaction/go@v0.4.1
+```
+
+## Quick start
+
+Each example redacts one text and one JSON value. The text is `login password=hunter2hunter2 for ann@example.com`; the email is only redacted with `pii`.
+
+### TypeScript
+
+```ts
+import { redactTextSync, redactJsonValueSync } from '@droidrun/redaction';
+
+redactTextSync('login password=hunter2hunter2 for ann@example.com').text;
+// login password=[REDACTED:generic-keyword] for ann@example.com
+
+redactTextSync('login password=hunter2hunter2 for ann@example.com', { pii: true }).text;
+// login password=[REDACTED:generic-keyword] for [REDACTED:email]
+
+redactJsonValueSync({ user: 'ann', api_key: 'k-123', max_tokens: 100 });
+// { user: 'ann', api_key: '[REDACTED:key-context]', max_tokens: 100 }
+```
+
+### Python
+
+```python
+from droidrun_redaction import redact_json, redact_text
+
+redact_text("login password=hunter2hunter2 for ann@example.com").value
+# login password=[REDACTED:generic-keyword] for ann@example.com
+
+redact_text("login password=hunter2hunter2 for ann@example.com", pii=True).value
+# login password=[REDACTED:generic-keyword] for [REDACTED:email]
+
+redact_json({"user": "ann", "api_key": "k-123", "max_tokens": 100}).value
+# {'user': 'ann', 'api_key': '[REDACTED:key-context]', 'max_tokens': 100}
+```
+
+### Go
+
+```go
+import redaction "github.com/droidrun/redaction/go"
+
+text, _ := redaction.RedactText("login password=hunter2hunter2 for ann@example.com", redaction.Options{})
+// login password=[REDACTED:generic-keyword] for ann@example.com
+
+text, _ = redaction.RedactText("login password=hunter2hunter2 for ann@example.com", redaction.Options{PII: true})
+// login password=[REDACTED:generic-keyword] for [REDACTED:email]
+
+out, _, err := redaction.RedactJSON([]byte(`{"user":"ann","api_key":"k-123","max_tokens":100}`), redaction.Options{})
+// {"user":"ann","api_key":"[REDACTED:key-context]","max_tokens":100} <nil>
+```
+
+## Modes and options
+
+| Option | What it does | Spec |
+|---|---|---|
+| `compat` mode | Output of release 0.2.0. Default in TypeScript. The full tier falls back to the standard rules if it fails. | [§9](spec/SPEC.md#9-tiers-and-modes) |
+| `strict` mode | Never returns text that was not scanned; anything it cannot scan becomes a placeholder. Default in Python and Go, an option in TypeScript. | [§9](spec/SPEC.md#9-tiers-and-modes) |
+| Standard tier (sync) | The core rules, for logs, spans and hot paths. | [§4](spec/SPEC.md#4-detection) |
+| Full tier (async in TypeScript) | The standard rules plus the ported secretlint preset: provider tokens, private keys, connection strings. | [§4.11–4.17](spec/SPEC.md#411-token-full-tier) |
+| `pii` | Off by default. Also redacts emails, phone numbers, IP addresses and OTP codes. | [§9.5](spec/SPEC.md#95-the-pii-option) |
+| Size limits | Text, node and depth limits. Input over a limit becomes `[REDACTED:size-limit]`; the full-tier rules scan the first 2,000,000 characters. | [§9.1](spec/SPEC.md#91-text-standard-tier) |
+
+## Limits
+
+- Detection is based on patterns and key names. It is best effort and not a data-loss-prevention guarantee: a secret in a format no rule knows, or in prose, can be missed.
+- Not a PII class today: IMEI, GPS coordinates, postal addresses, dates of birth and national IDs. Names are not detected either.
+- Input over a size limit is redacted with `[REDACTED:size-limit]` instead of being passed on unscanned. The limits and their defaults are in each package README.
+- Report a miss privately, as described in [`SECURITY.md`](SECURITY.md).
+
+## How it works
+
+- Every rule lives once, as data, in [`spec/`](spec). Each language interprets that data; no rule is written in the packages.
+- A differential test runs 19,000+ cases through the TypeScript, Python and Go implementations and requires byte-identical output.
+- A ReDoS lint checks every pattern statically and at 100 KB and 1 MB.
+- Details are in [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+## Guides
+
+| Guide | Covers |
+| --- | --- |
+| [SPEC.md](spec/SPEC.md) | The normative rule spec: grammar, detection, algorithms, modes. |
+| [INVENTORY.md](spec/INVENTORY.md) | The secretlint rules and how each was ported. |
+| [TypeScript](ts/README.md) | Install, sync and async entry points, options, Docker. |
+| [Python](python/README.md) | Install, API, tiers, modes, `pii`. |
+| [Go](go/README.md) | Install, API, `slog` handler, tiers. |
+| [CHANGELOG.md](CHANGELOG.md) | What changed in each release. |
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for builds, tests and spec tools, and [RELEASING.md](RELEASING.md) for releases.
+Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE). Third-party notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
