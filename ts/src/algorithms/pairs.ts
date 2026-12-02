@@ -15,10 +15,11 @@ import { hasValueEvidence, isDocPlaceholder, isTrivialValue } from './evidence.j
 import { guardedRunEnd, runClasses, type RunClasses } from './guarded-run.js';
 import { isPlaceholderValue } from './placeholder-value.js';
 import { labelStart, trimQueryValue } from './query-value.js';
-import { keyVerdict, type KeyVerdict } from '../key-names.js';
+import { exactKeyForm, isLocalizedPassword, isMnemonicKey, keyVerdict, type KeyVerdict } from '../key-names.js';
 import { placeholderEndAt } from '../placeholder.js';
 import type { Scanner } from './regex-rule.js';
-import { RULES_SPEC, type Rule } from '../spec.js';
+import { KEYS_SPEC, RULES_SPEC, type Rule } from '../spec.js';
+import { closingQuote } from './closing-quote.js';
 
 type KeywordRule = Rule & {
     prefix: string;
@@ -91,19 +92,6 @@ function realPairValues(text: string, ranges: Range[]): Range[] {
     });
 }
 
-/** Closing quote of a value that opened at `from`, or -1. `layers` is the number of
- *  escape backslashes before the opening quote (escaped JSON). */
-function closingQuote(text: string, from: number, quote: string, layers: number, limit: number): number {
-    for (let i = from; i < limit; i++) {
-        if (text[i] !== quote) continue;
-        let run = 0;
-        while (i - run - 1 >= from && text[i - run - 1] === '\\') run += 1;
-        const closes = layers === 0 ? run % 2 === 0 : run === layers;
-        if (closes) return i - run;
-    }
-    return -1;
-}
-
 /** An unterminated or over-long quoted value fails closed: redacted to the end of the text. */
 export function prepareQuotedPairs(rule: QuotedRule): Scanner {
     const pattern = compile(rule.label, 'g');
@@ -169,18 +157,46 @@ function prepareKeptValue(rule: KeyPairsRule): KeptTest {
 }
 
 type KeyClasses = { gap: CharTest; quote: CharTest; key: CharTest };
+type TextKey = { range: Range; quote?: string; escaped: boolean };
 
 const isBackslash = (unit: string): boolean => unit === '\\';
+const PASSWORD_TAILS = new Set(KEYS_SPEC.localizedPasswords.map((key) => key.split(/[ '’]/).at(-1)));
 
 /** The key that stands before the separator at `at`: spaces, an optional (escaped) quote, then up to `keyMax`
  *  units of `keyChar`. `undefined` when no key stands there. */
-function keyBefore(text: string, at: number, classes: KeyClasses, keyMax: number): Range | undefined {
+function keyBefore(text: string, at: number, classes: KeyClasses, keyMax: number): TextKey | undefined {
     let end = labelStart(text, at, classes.gap, Number.POSITIVE_INFINITY);
-    if (end > 0 && classes.quote(text[end - 1] as string)) {
+    const quote = end > 0 && classes.quote(text[end - 1] as string) ? text[end - 1] : undefined;
+    let escaped = false;
+    if (quote !== undefined) {
+        const quoteAt = end - 1;
         end = labelStart(text, end - 1, isBackslash, Number.POSITIVE_INFINITY);
+        escaped = end !== quoteAt;
     }
     const start = labelStart(text, end, classes.key, keyMax);
-    return start === end ? undefined : [start, end];
+    return start === end ? undefined : { range: [start, end], quote, escaped };
+}
+
+/** Local aliases are exact within quotes and whole labels outside quotes; the last word gates the lookback. */
+function localizedPasswordBefore(text: string, key: TextKey, isKey: CharTest, keyMax: number): number | undefined {
+    const [start, end] = key.range;
+    if (key.escaped || !PASSWORD_TAILS.has(exactKeyForm(text.slice(start, end)))) return undefined;
+    const floor = Math.max(0, end - keyMax);
+    if (key.quote !== undefined) {
+        for (let at = end - 1; at >= floor - 1 && at >= 0; at -= 1) {
+            const unit = text[at];
+            if (unit === key.quote) return isLocalizedPassword(text.slice(at + 1, end)) ? at + 1 : undefined;
+            if (unit === '\r' || unit === '\n' || unit === '\u2028' || unit === '\u2029') break;
+        }
+        return undefined;
+    }
+    let aliasStart: number | undefined;
+    for (let at = start; at >= floor; at -= 1) {
+        const before = text[at - 1];
+        if (before !== undefined && (isKey(before) || before === "'" || before === '’')) continue;
+        if (isLocalizedPassword(text.slice(at, end))) aliasStart = at;
+    }
+    return aliasStart;
 }
 
 /** The end of a run is the same from every start inside it: the last run measured is remembered, so a text
@@ -247,7 +263,11 @@ export function prepareKeyPairs(rule: KeyPairsRule): Scanner {
             const key = keyBefore(text, match.index, keyClasses, rule.keyMax);
             const from = pattern.lastIndex;
             if (key === undefined) continue;
-            const keyText = text.slice(key[0], key[1]);
+            const [startKey, endKey] = key.range;
+            const localized = localizedPasswordBefore(text, key, keyClasses.key, rule.keyMax);
+            const keyText = text.slice(localized ?? startKey, endKey);
+            // These exact names must not fall through to a suffix interpretation; the mnemonic scan owns seeds.
+            if (isMnemonicKey(keyText) || (localized === undefined && isLocalizedPassword(keyText))) continue;
             const verdict = keyVerdict(keyText);
             if (verdict === 'none') continue;
             const isQuoted = match[2] !== undefined;
@@ -263,7 +283,7 @@ export function prepareKeyPairs(rule: KeyPairsRule): Scanner {
                 pattern.lastIndex = match.index + 1;
                 continue;
             }
-            const label = labelStart(text, key[0], isIdent, rule.labelLookback);
+            const label = labelStart(text, localized ?? startKey, isIdent, rule.labelLookback);
             const start = from;
             const stop = isQuoted ? end : queryValueEnd(text, nextAmp, label, [from, end]);
             const isSecret = stop > start && !isPlaceholderValue(text, start, stop);
