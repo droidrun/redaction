@@ -687,7 +687,9 @@ Three additional entries scan before the five original patterns:
   subscriber digits. Both German entries also accept `PHONE_EXT`.
 
 These three entries use `numericEdges: run` and the preceding-word exclusions in `rules.json` (`order`, `invoice`,
-`version`, `build`, `timestamp`, `port`). Compact national numbers are still not found. Dates, times and
+`version`, `build`, `timestamp`, `port`). The international `00` entry also excludes the explicit labels
+`device id` and `device ids` (`ignoreAfterLabels`, 4.1); the label must precede the candidate directly, not just
+the first item in a list. Compact national numbers are still not found. Dates, times and
 versions such as `2026-11-19 10:00:59` and `v0.3.0` are not new phone forms.
 
 ### 4.21 `ip`
@@ -735,7 +737,8 @@ The original four entries:
 3. **Additional compact forms**, 4 to 8 digits after an explicit noun joined by `was`, or after bare `2FA` with
    either join. Reject a match followed by a digit or hyphen, so `OTP was 2026-2027` and `2FA: 2026-2027` stay.
 4. **The bare noun `code`**, 6 to 8 digits with either join (`your code is 123456`; `your code is 4821` stays), unless the word before it
-   (4.1) is `error`, `exit`, `status`, `response`, `postal`, `zip`, `area`, `country`, `invoice` or `order`
+   (4.1) is `error`, `exit`, `status`, `response`, `postal`, `zip`, `area`, `country`, `invoice`, `order`,
+   `promo`, `version` or `model`
    (`ignoreAfterWords`, `afterGapClass` whitespace), or it follows `http error` (`ignoreAfterLabels`). For example,
    `HTTP error: Code: 482913`, `Invoice code: 482913` and `Order code: 482913` stay.
 
@@ -744,7 +747,8 @@ The additional entries use `numericEdges: code` (5.9) and the literal bounded co
 - `Your code:` (the colon is required for 4–5 digits), or `code` after a listed brand, with optional `Your`.
   The brand entry uses the existing join. Spanish `código de verificación` accepts `es` in its join.
 - Bare `Code:` may precede 4–8 uppercase ASCII letters/digits, with at least one of each. The prior-word denylist
-  excludes error/status, postal/area, order/invoice, and weak prose contexts such as `see code` and `source code`.
+  excludes error/status, postal/area, order/invoice, promo/version/model labels, and weak prose contexts such as
+  `see code` and `source code`. The promo/version/model exclusions also apply to bare numeric codes, not explicit OTP labels.
 - An explicit OTP label and join followed by an existing standard/legacy marker may have a code glued to the
   marker. Only the trailing code is masked. The marker form caps the id at 128 units and its optional suffix at 4.
 - A code before `is your` + explicit noun (with optional listed brand), or `is your` + listed brand + `code`;
