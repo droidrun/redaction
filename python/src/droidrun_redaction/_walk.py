@@ -372,4 +372,4 @@ def walk_json(value: Any, state: WalkState) -> Any:
             else:
                 pending = (child, "none", top.depth + 1)
             continue
-        pending = (child, stronger_verdict(top.verdict, key_verdict(key)), top.depth + 1)
+        pending = (child, stronger_verdict(top.verdict, key_verdict(key, child)), top.depth + 1)
