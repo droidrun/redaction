@@ -10,8 +10,15 @@ from typing import Any
 
 from ._evidence import has_value_evidence, is_doc_placeholder, is_trivial_value, trim
 from ._ipv6 import is_ipv6
-from ._keys import is_secret_key_name, key_verdict
+from ._keys import (
+    exact_key_form,
+    is_localized_password,
+    is_mnemonic_key,
+    is_secret_key_name,
+    key_verdict,
+)
 from ._patterns import (
+    CharTest,
     Range,
     char_test,
     compile_pattern,
@@ -23,6 +30,7 @@ from ._patterns import (
 )
 from ._placeholder import is_placeholder_value, placeholder_end_at
 from ._runs import (
+    closing_quote,
     guarded_run_end,
     label_start,
     percent_decode,
@@ -32,12 +40,17 @@ from ._runs import (
     trim_query_value,
     word_before,
 )
-from ._spec import RULES, SpecError
+from ._spec import KEYS, RULES, SpecError
 
 Scanner = Callable[[str], list[Range]]
 Filter = Callable[[str, Range, Range], bool]
-_CHECKS = {"ipv6": is_ipv6}
 _STATUS_WORDS = frozenset(RULES["statusWords"])
+_ASCII_DIGIT = re.compile(r"[0-9]")
+_ASCII_WORD = re.compile(r"[A-Za-z0-9_]")
+_COMPACT_DATE = re.compile(r"(?:19|20)[0-9]{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])")
+_DATE_YEAR = re.compile(r"(?:19|20)[0-9]{2}")
+_DATE_TAIL = re.compile(r"(?:-(?:0[1-9]|1[0-2])-|/(?:0[1-9]|1[0-2])/|\.(?:0[1-9]|1[0-2])\.)(?:0[1-9]|[12][0-9]|3[01])")
+_PASSWORD_TAILS = frozenset(re.split(r"[ '’]", key)[-1] for key in KEYS["localizedPasswords"])
 
 
 def _group_span(match: re.Match[str], group: int) -> Range | None:
@@ -46,15 +59,34 @@ def _group_span(match: re.Match[str], group: int) -> Range | None:
     return None if span[0] == -1 else span
 
 
+def _passes_luhn(value: str) -> bool:
+    total = 0
+    doubled = False
+    for unit in reversed(value):
+        if not "0" <= unit <= "9":
+            continue
+        digit = ord(unit) - 48
+        term = 2 * digit if doubled else digit
+        total += term - 9 if term > 9 else term
+        doubled = not doubled
+    return total % 10 == 0
+
+
 def _prepare_check(rule: dict[str, Any]) -> Callable[[str], bool]:
-    """The named check a `regex` rule asks for (SPEC 5.8); an unknown name stops the package at load."""
-    if "check" not in rule:
-        return lambda value: True
-    check = _CHECKS.get(rule["check"])
+    """The named check a `regex` rule asks for (SPEC 5.8–5.9); unknown names stop package load."""
+    check = rule.get("check")
     if check is None:
-        raise SpecError("redaction spec holds an unknown check")
+        return lambda value: True
     min_colons = rule.get("minColons", 0)
-    return lambda value: check(value, min_colons)
+    if check == "ipv6":
+        return lambda value: is_ipv6(value, min_colons)
+    if check == "ipv6-zone":
+        return lambda value: is_ipv6(value.split("%", 1)[0], min_colons)
+    if check == "otp-alphanumeric":
+        return lambda value: _ASCII_DIGIT.search(value) is not None
+    if check == "luhn":
+        return _passes_luhn
+    raise SpecError("redaction spec holds an unknown check")
 
 
 def _prepare_ignored_suffix(rule: dict[str, Any]) -> Callable[[str], bool]:
@@ -66,8 +98,25 @@ def _prepare_ignored_suffix(rule: dict[str, Any]) -> Callable[[str], bool]:
 def _prepare_ignored_context(rule: dict[str, Any]) -> Callable[[str, int], bool]:
     """True when the word before the match is one of the listed words (SPEC 4.1 `ignoreAfterWords`)."""
     words = frozenset(rule.get("ignoreAfterWords", ()))
+    labels = rule.get("ignoreAfterLabels", ())
     is_gap = char_test(rule["afterGapClass"]) if "afterGapClass" in rule else lambda unit: False
-    return lambda text, match_start: len(words) > 0 and word_before(text, match_start, is_gap) in words
+
+    def ignored(text: str, at: int) -> bool:
+        if words and word_before(text, at, is_gap) in words:
+            return True
+        if not labels:
+            return False
+        end = at
+        while end and at - end < 64 and text[end - 1] in " \t:=#":
+            end -= 1
+        for label in labels:
+            start = end - len(label)
+            if start >= 0 and (not start or not _ASCII_WORD.fullmatch(text[start - 1])):
+                if fold_lower(text[start:end]) == label:
+                    return True
+        return False
+
+    return ignored
 
 
 def _prepare_edges(rule: dict[str, Any]) -> Callable[[str, int, int], bool]:
@@ -84,6 +133,26 @@ def _prepare_edges(rule: dict[str, Any]) -> Callable[[str, int, int], bool]:
     return is_piece
 
 
+def _numeric_fragment(text: str, start: int, end: int, mode: str) -> bool:
+    before = text[start - 1] if start else ""
+    after = text[end : end + 1]
+    digit_before = start >= 2 and "0" <= text[start - 2] <= "9"
+    digit_after = end + 1 < len(text) and "0" <= text[end + 1] <= "9"
+    if mode == "run":
+        return before in ("+", ".", "-") or (before == " " and digit_before) or (
+            after in (" ", ".", "-") and digit_after
+        )
+    punctuation = ("-", ".", "/", ":")
+    return (before in punctuation and digit_before) or (after in punctuation and digit_after)
+
+
+def _is_date(value: str, text: str, end: int) -> bool:
+    core = value[2:] if value.startswith(("G-", "g-")) else value
+    return _COMPACT_DATE.fullmatch(core) is not None or (
+        _DATE_YEAR.fullmatch(core) is not None and _DATE_TAIL.match(text, end, end + 6) is not None
+    )
+
+
 def _prepare_filter(rule: dict[str, Any]) -> Filter:
     """The filters of SPEC 4.1 step 3: `passes(text, candidate, whole match)`."""
     has_class = contains_test(rule["requireClass"]) if "requireClass" in rule else None
@@ -95,6 +164,8 @@ def _prepare_filter(rule: dict[str, Any]) -> Filter:
     has_ignored_context = _prepare_ignored_context(rule)
     is_piece = _prepare_edges(rule)
     passes_check = _prepare_check(rule)
+    numeric_edges = rule.get("numericEdges")
+    ignore_date = rule.get("ignoreDate") is True
 
     def passes(text: str, span: Range, whole: Range) -> bool:
         start, end = span
@@ -108,6 +179,10 @@ def _prepare_filter(rule: dict[str, Any]) -> Filter:
         if ignore_status_words and fold_lower(value) in _STATUS_WORDS:
             return False
         if has_ignored_context(text, whole[0]) or is_piece(text, whole[0], whole[1]):
+            return False
+        if numeric_edges is not None and _numeric_fragment(text, start, end, numeric_edges):
+            return False
+        if ignore_date and _is_date(value, text, end):
             return False
         if not passes_check(value):
             return False
@@ -382,20 +457,6 @@ def prepare_keyword_pairs(rule: dict[str, Any]) -> Scanner:
     return scan
 
 
-def _closing_quote(text: str, start: int, quote: str, layers: int, limit: int) -> tuple[int, int] | None:
-    """(position of the closing quote, run of backslashes before it) of a value that opened at `start`."""
-    position = text.find(quote, start, limit)
-    while position != -1:
-        run = 0
-        while position - run - 1 >= start and text[position - run - 1] == "\\":
-            run += 1
-        closes = run % 2 == 0 if layers == 0 else run == layers
-        if closes:
-            return position, run
-        position = text.find(quote, position + 1, limit)
-    return None
-
-
 def prepare_quoted_pairs(rule: dict[str, Any]) -> Scanner:
     pattern = compile_pattern(rule["label"])
     value_limit = rule["valueLimit"]
@@ -407,7 +468,7 @@ def prepare_quoted_pairs(rule: dict[str, Any]) -> Scanner:
             start = match.end()
             layers = len(match.group(1))
             limit = min(len(text), start + value_limit)
-            closing = _closing_quote(text, start, match.group(2), layers, limit)
+            closing = closing_quote(text, start, match.group(2), layers, limit)
             if closing is None:
                 ranges.append((start, len(text)))
                 break
@@ -466,6 +527,30 @@ def _is_backslash(unit: str) -> bool:
     return unit == "\\"
 
 
+def _localized_password_start(
+    text: str, start: int, end: int, quote: str, is_key: CharTest, key_max: int
+) -> int | None:
+    """Find the longest exact local alias within a bounded lookback, without changing offsets."""
+    if exact_key_form(text[start:end]) not in _PASSWORD_TAILS:
+        return None
+    floor = max(0, end - key_max)
+    if quote:
+        for at in range(end - 1, max(-1, floor - 2), -1):
+            unit = text[at]
+            if unit == quote:
+                return at + 1 if is_localized_password(text[at + 1 : end]) else None
+            if unit in "\r\n\u2028\u2029":
+                break
+        return None
+    alias_start = None
+    for at in range(start, floor - 1, -1):
+        if at and (is_key(text[at - 1]) or text[at - 1] in "'’"):
+            continue
+        if is_localized_password(text[at:end]):
+            alias_start = at
+    return alias_start
+
+
 def _prepare_key_before(rule: dict[str, Any]) -> Callable[[str, int], Range | None]:
     """The key that stands before the separator at `at`: spaces, an optional (escaped) quote, then up to
     `keyMax` units of `keyChar` (SPEC 4.18 step 1); None when no key stands there."""
@@ -477,10 +562,22 @@ def _prepare_key_before(rule: dict[str, Any]) -> Callable[[str, int], Range | No
     def key_before(text: str, at: int) -> Range | None:
         unbounded = len(text)
         end = label_start(text, at, is_gap, unbounded)
-        if end > 0 and is_quote(text[end - 1]):
+        quote = text[end - 1] if end > 0 and is_quote(text[end - 1]) else ""
+        escaped = False
+        if quote:
+            quote_at = end - 1
             end = label_start(text, end - 1, _is_backslash, unbounded)
+            escaped = end != quote_at
         start = label_start(text, end, is_key, key_max)
-        return None if start == end else (start, end)
+        if start == end:
+            return None
+        localized = None if escaped else _localized_password_start(text, start, end, quote, is_key, key_max)
+        if localized is None:
+            key = text[start:end]
+            if is_mnemonic_key(key) or is_localized_password(key):
+                return None
+            return start, end
+        return localized, end
 
     return key_before
 
@@ -499,7 +596,7 @@ def prepare_key_pairs(rule: dict[str, Any]) -> Scanner:
 
     def quoted_end(text: str, start: int, match: re.Match[str]) -> int | None:
         limit = min(len(text), start + value_limit)
-        closing = _closing_quote(text, start, match.group(2), len(match.group(1)), limit)
+        closing = closing_quote(text, start, match.group(2), len(match.group(1)), limit)
         return None if closing is None else closing[0] - closing[1]
 
     def query_end(text: str, next_amp: Callable[[int], int], label: int, value: Range) -> int:

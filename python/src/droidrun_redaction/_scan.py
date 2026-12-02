@@ -95,7 +95,7 @@ def detect_full(units: str, options: Detect) -> list[Hit]:
         return []
     cap = FULL_LIMITS["scanCap"]
     scanned = units if len(units) <= cap else units[:cap]
-    return merge_hits([*_window_hits(scanned), *detect(units, options)])
+    return detect(units, options, _window_hits(scanned))
 
 
 def _error_text() -> tuple[str, list[Hit]]:
