@@ -370,7 +370,12 @@ func (w *walker) step(top *frame) *frame {
 	if w.isSkipKey(entry.key) && entry.val.isPrimitive() {
 		return w.skipValue(top, entry.val)
 	}
-	childVerdict := strongerVerdict(top.verdict, w.e.keys.keyVerdict(entry.key))
+	var stringValue []uint16
+	if entry.val.kind == kindString {
+		stringValue = entry.val.str
+	}
+	verdict := w.e.stringKeyVerdict(entry.key, len(stringValue), unbounded, func(at int) uint16 { return stringValue[at] })
+	childVerdict := strongerVerdict(top.verdict, verdict)
 	return w.descend(top, entry.val, childVerdict)
 }
 
