@@ -9,7 +9,7 @@
  * The median of five runs is compared, not the best or the worst.
  */
 import { expect, test } from 'bun:test';
-import { redactJsonValue, redactJsonValueSync } from './index.js';
+import { isSecretKeyName, redactJsonValue, redactJsonValueSync } from './index.js';
 import { buildActions } from './perf.fixture.js';
 
 const ITEMS = 1_000;
@@ -59,3 +59,11 @@ test('the fixture really holds secrets and both paths remove them', async () => 
         expect(text).toContain('[REDACTED:');
     }
 });
+
+test('rejects a long non-alias key without expensive canonical ordering', () => {
+    // The second combining-mark run sorts before the first in NFC.
+    const key = 'x' + '\u0315'.repeat(20_000) + '\u0300'.repeat(20_000);
+    const started = performance.now();
+    expect(isSecretKeyName(key)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(1_000);
+}, 15_000);

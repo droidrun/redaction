@@ -35,7 +35,7 @@ export type RedactTextOpts = {
     /** Use the 0.1.1 placeholder `[REDACTED:<rule>:<last4>]` for matches of at least
      *  16 characters. Default: `[REDACTED:<rule>]`, which exposes nothing of the secret. */
     last4?: boolean;
-    /** Also redact emails, phone numbers, IP addresses and OTP codes in prose (the `pii` rule group of the
+    /** Also redact emails, card numbers, IBANs, phones, IP addresses and OTP codes in prose (the `pii` group of the
      *  spec). Default false. */
     pii?: boolean;
     /** Overrides the detector. */
@@ -71,7 +71,7 @@ export async function detectSecrets(text: string, opts: RedactTextOpts = {}): Pr
     }
     const scanned = capped ? text.slice(0, MAX_TOTAL_SCAN_LEN) : text;
     const detect = { mode: opts.mode, pii: opts.pii };
-    return dedupeRanges([...scanWindows(scanned).map(withLegacyId), ...detectSyncHits(text, detect)]);
+    return detectSyncHits(text, detect, scanWindows(scanned).map(withLegacyId));
 }
 
 /** The full-tier rules over `text` (already capped), in windows when long. */

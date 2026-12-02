@@ -259,7 +259,7 @@ export function* strictWalk(
             }
             continue;
         }
-        const childVerdict = strongerVerdict(top.verdict, keyVerdict(key));
+        const childVerdict = strongerVerdict(top.verdict, keyVerdict(key, child));
         pending = { value: child, verdict: childVerdict, depth: top.depth + 1 };
     }
 }
@@ -280,4 +280,3 @@ export async function runStrictAsync(
     while (step.done !== true) step = walk.next(await scan(step.value));
     return step.value;
 }
-
