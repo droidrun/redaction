@@ -14,7 +14,9 @@
     "sync",
     "full",
     "strict",
-    "letters"
+    "letters",
+    "ibanLengths",
+    "mnemonic"
   ],
   "properties": {
     "specVersion": {
@@ -315,6 +317,47 @@
         "ranges": {
           "type": "string",
           "pattern": "^[0-9a-f]+(-[0-9a-f]+)?(,[0-9a-f]+(-[0-9a-f]+)?)*$"
+        }
+      }
+    },
+    "ibanLengths": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[A-Z]{2}$": {
+          "type": "integer",
+          "minimum": 15,
+          "maximum": 34
+        }
+      }
+    },
+    "mnemonic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "counts",
+        "words"
+      ],
+      "properties": {
+        "counts": {
+          "const": [
+            12,
+            15,
+            18,
+            21,
+            24
+          ]
+        },
+        "words": {
+          "type": "array",
+          "minItems": 2048,
+          "maxItems": 2048,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z]{3,8}$"
+          }
         }
       }
     }
