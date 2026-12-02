@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Opt-in `pii` adds Luhn-checked cards and mod-97 IBANs. Overlapping valid IBANs are masked together; IBAN-shaped ranges no longer produce partial phone or card hits.
+- Opt-in `phone` covers `00`-prefixed international numbers and German national formats. `ip` covers IPv6 zone IDs such as `fe80::1%en0`.
+- Opt-in `otp` recognizes codes before or after their context, including multilingual labels, and excludes date-shaped values. The bare-code rule leaves `Invoice code: 482913`, `Order code: 482913`, and `HTTP error: Code: 482913` visible. The addressed-code rule still masks `HTTP error: Your code: 482913`.
+- Localized password keys use NFC and case mapping. The standard-tier `mnemonic` rule covers keyed values, BIP39 runs, and checksum-valid windows; it also applies in `compat` without `pii`.
+- The BIP39 wordlist is noted in `THIRD_PARTY_NOTICES.md`. Limits are documented in the README and SPEC §15.
+
 ## 0.4.1 (2026-11-26)
 
 - Strict text redaction covers scheme-prefixed assignments and session IDs.
