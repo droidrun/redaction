@@ -105,12 +105,13 @@ prose and in JSON strings and keys:
 | `email` | `person@example.com`, `A.B+tag@Example.CO.uk` | `react@18.2.0`, `icon@2x.png`, `user@localhost`, `pkg@1.2.3` |
 | `phone` | `+44 20 7946 0958`, `+493023125123`, `(415) 555-0123`, `415-555-0123`, `020 7946 0958` | `Request ID 1234567890`, `/devices/1234567890`, `2026-11-19 10:00:59`, `v0.3.0` |
 | `ip` | IPv4 (`192.0.2.123`), IPv6 (`2001:db8::1`, `[fdab::cafe]:8080`); a port stays | `version 1.2.3.4`, `android 14.0.0.1`, `999.1.1.1`, `std::vector` |
-| `otp` | the digits after a code noun (`Your verification code is 482913`, `OTP code: 482913`, `验证码 482913`) | `error code 5000`, `exit code 1370`, `postal code 941031`, `port 8080` |
+| `otp` | codes before or after a recognized label (`482913 is your verification code`, `OTP code: 482913`, `验证码 482913`) | `error code 5000`, `Invoice code: 482913`, `HTTP error: Code: 482913` |
+| `card` | `4111 1111 1111 1111` (13–19 digits, Luhn-valid) | Luhn-invalid numbers |
+| `iban` | `DE89 3704 0044 0532 0130 00` (known country length and valid checksum) | Same shape with a bad checksum |
 
-The placeholders are `[REDACTED:email]`, `[REDACTED:phone]`, `[REDACTED:ip]` and `[REDACTED:otp]`. With the option
-a text of any length is scanned (`a@b.xx`). Names, addresses, IDN emails, URL-encoded values and prose secrets
-such as `password hunter2` are not detected (SPEC sections 4.19 to 4.22 and 15). `pii` must be a `bool`, anything
-else raises `TypeError`.
+Each placeholder uses the rule ID, for example `[REDACTED:iban]`. With the option a text of any length is scanned
+(`a@b.xx`). See [SPEC](../spec/SPEC.md) §§4.19–4.24 and §15 for rules and limits. `pii` must be a `bool`; anything
+else raises `TypeError`. Mnemonic detection is part of the standard tier in both modes, including `compat` without `pii`.
 
 ## Modes
 
@@ -131,7 +132,7 @@ else raises `TypeError`.
 - `compat`: reproduces the behaviour of the TypeScript package's default mode for its sync entry (a string under a skip key is
   returned unscanned; keys do not count against `max_chars`; a node-exhausted object keeps its raw key at the
   cut; a text under 8 units is not scanned unless `pii=True`; none of the strict short-secret rules apply).
-  Use it only to compare with TypeScript output. In the full tier `compat` is TypeScript's async
+  This preserves legacy failure and limit behavior, not identical output across releases. In the full tier `compat` is TypeScript's async
   behaviour: it has no length, depth or node limit, so giving `max_chars`, `max_depth` or `max_nodes` with
   it raises `ValueError`, and
   a failure of the full-tier rules falls back to the standard rules (and to `[REDACTED:error]` if those fail
