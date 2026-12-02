@@ -140,7 +140,7 @@ function walkEntries(
             placeKey(out, placer, outKey, outKey !== key, child);
             continue;
         }
-        const childVerdict = strongerVerdict(verdict, keyVerdict(key));
+        const childVerdict = strongerVerdict(verdict, keyVerdict(key, child));
         placeKey(out, placer, outKey, outKey !== key, walk(child, depth + 1, childVerdict, state));
     }
     return out;
