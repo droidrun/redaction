@@ -18,7 +18,8 @@ const (
 	// Strict never returns text that was not scanned: a cap, a limit or an internal failure gives
 	// a placeholder. It is the zero value.
 	Strict Mode = iota
-	// Compat reproduces the TypeScript package v0.2.0 for the standard tier.
+	// Compat keeps prior standard-tier formats, with the shared placeholder guard and the
+	// added mnemonic and localized key rules (SPEC 9).
 	Compat
 )
 
