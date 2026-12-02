@@ -42,7 +42,16 @@ func searchersOf(t *testing.T) map[string][]*searcher {
 		}
 	}
 	collect("", theEngine.pipeline)
-	collect("strict:", theEngine.strictPII)
+	collect("strict:", theEngine.strict)
+	found[theEngine.mnemonic.id] = []*searcher{theEngine.mnemonic.label}
+	for _, entry := range theEngine.pii {
+		if entry.iban != nil {
+			id := "pii:" + entry.id
+			found[id] = append(found[id], entry.iban.lead)
+		} else {
+			collect("pii:", []pipelineEntry{entry.pipelineEntry})
+		}
+	}
 	collect("full:", theEngine.full)
 	return found
 }

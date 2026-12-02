@@ -174,6 +174,26 @@ func withoutNumberedKeys(n *node) *node {
 // no value is lost (decided 2026-11-18); the recorded output kept the later value only.
 const collisionCases = 120
 
+var mnemonicWindowCases = []string{"large-window-0", "large-window-1", "large-window-2", "large-window-3", "large-window-4", "large-window-5", "large-window-6"}
+
+// Repeated "tail" contains checksum-valid BIP39 windows; only the padding changes (SPEC 4.25).
+func isMnemonicWindowOnly(t *testing.T, c goldenCase, got []byte, result Result, full bool) bool {
+	t.Helper()
+	parts := c.Gen.Parts
+	var spaces int
+	var token string
+	if json.Unmarshal(parts[0][1], &spaces) != nil || json.Unmarshal(parts[1][0], &token) != nil {
+		t.Fatal("bad mnemonic golden fixture")
+	}
+	prefix := strings.Repeat(" ", spaces)
+	counts := map[string]int{"mnemonic": 1}
+	if full {
+		token = "[REDACTED:npm]"
+		counts["npm"] = 1
+	}
+	return bytes.Equal(got, jsonString(decodeUTF8(prefix+token+" [REDACTED:mnemonic] "))) && sameCounts(countsOf(result), counts)
+}
+
 // isNumberingOnly: the output is the recorded one plus members with numbered keys, and the hits are
 // the recorded ones (the number costs no hit).
 func isNumberingOnly(t *testing.T, got []byte, result Result, recorded goldenOutcome) bool {
@@ -195,13 +215,16 @@ func TestGoldenReplay(t *testing.T) {
 			continue
 		}
 		differing = append(differing, c.ID)
+		if slices.Contains(mnemonicWindowCases, c.ID) && isMnemonicWindowOnly(t, c, got, result, false) {
+			continue
+		}
 		if c.Family != "key-collision" || !isNumberingOnly(t, got, result, c.Sync) {
 			t.Errorf("%s differs in more than the numbering of colliding keys: %s", c.ID, got)
 		}
 	}
-	t.Logf("standard side: replayed %d cases, %d differ (colliding keys)", len(golden.Cases), len(differing))
-	if len(differing) != collisionCases {
-		t.Fatalf("expected %d key-collision cases to differ, got %d", collisionCases, len(differing))
+	t.Logf("standard side: replayed %d cases, %d differ (colliding keys and mnemonic windows)", len(golden.Cases), len(differing))
+	if len(differing) != collisionCases+len(mnemonicWindowCases) {
+		t.Fatalf("expected %d key-collision and %d mnemonic cases to differ, got %d", collisionCases, len(mnemonicWindowCases), len(differing))
 	}
 }
 
@@ -334,6 +357,7 @@ func TestGoldenReplayFullTier(t *testing.T) {
 			}
 		case isKeyCase:
 			checkKeyCase(t, c.ID, got, result, c.Async)
+		case slices.Contains(mnemonicWindowCases, c.ID) && isMnemonicWindowOnly(t, c, got, result, true):
 		case c.Family == "key-collision" && isNumberingOnly(t, got, result, c.Async):
 			collisions++
 		default:
@@ -342,7 +366,7 @@ func TestGoldenReplayFullTier(t *testing.T) {
 	}
 	t.Logf("full side: replayed %d cases, %d differ: the AWS case, %d key cases, %d colliding-key cases",
 		len(golden.Cases), len(differing), len(keyCases), collisions)
-	if len(differing) != 1+len(keyCases)+collisionCases || collisions != collisionCases {
+	if len(differing) != 1+len(keyCases)+collisionCases+len(mnemonicWindowCases) || collisions != collisionCases {
 		t.Fatalf("expected the AWS case, %d key cases and %d collision cases; got %d differing, %d colliding",
 			len(keyCases), collisionCases, len(differing), collisions)
 	}

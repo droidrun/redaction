@@ -45,6 +45,8 @@ type rulesFile struct {
 
 type keysFile struct {
 	SpecVersion        int        `json:"specVersion"`
+	LocalizedPasswords []string   `json:"localizedPasswords"`
+	MnemonicKeys       []string   `json:"mnemonicKeys"`
 	StructuralSkipKeys []string   `json:"structuralSkipKeys"`
 	SecretWords        [][]string `json:"secretWords"`
 	ExtraSequences     [][]string `json:"extraSequences"`
@@ -112,6 +114,11 @@ type algorithmsFile struct {
 		UnicodeVersion string `json:"unicodeVersion"`
 		Ranges         string `json:"ranges"`
 	} `json:"letters"`
+	IBANLengths map[string]int `json:"ibanLengths"`
+	Mnemonic    struct {
+		Counts []int    `json:"counts"`
+		Words  []string `json:"words"`
+	} `json:"mnemonic"`
 }
 
 type specFileSet struct {

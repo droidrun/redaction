@@ -113,35 +113,6 @@ func (e *engine) newQuotedPairs(b *builder, raw json.RawMessage) (scanner, error
 	return &quotedPairs{e: e, search: b.searcher(spec.Label), valueLimit: spec.ValueLimit}, b.err
 }
 
-func backslashesBefore(units []uint16, at int, floor int) int {
-	run := 0
-	for at-run-1 >= floor && units[at-run-1] == backslash {
-		run++
-	}
-	return run
-}
-
-func closesValue(layers int, run int) bool {
-	if layers == 0 {
-		return run%2 == 0
-	}
-	return run == layers
-}
-
-// closingQuote is the end of a value that opened at `from`, or -1 when no quote closes it.
-func closingQuote(units []uint16, from int, quote uint16, layers int, limit int) int {
-	for i := from; i < limit; i++ {
-		if units[i] != quote {
-			continue
-		}
-		run := backslashesBefore(units, i, from)
-		if closesValue(layers, run) {
-			return i - run
-		}
-	}
-	return -1
-}
-
 func (q *quotedPairs) scan(t *text) []span {
 	var found []span
 	for from := 0; ; {

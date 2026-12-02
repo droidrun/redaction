@@ -48,7 +48,7 @@ func (e *engine) detectFull(t *text, opts detectOpts) []hit {
 	if t.length() < e.scanFloor(opts) {
 		return nil
 	}
-	return mergeHits(append(e.detectFullWindows(t), e.detect(t, opts)...))
+	return e.detect(t, opts, e.detectFullWindows(t)...)
 }
 
 // tryDetect runs a detector and reports whether it finished; a panic is a failure.

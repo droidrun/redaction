@@ -89,8 +89,52 @@ func TestSpecFailuresNameTheFailureNotTheData(t *testing.T) {
 }
 
 func TestEngineIsBuiltFromTheEmbeddedSpec(t *testing.T) {
-	if theEngine == nil || len(theEngine.pipeline) != 18 || len(theEngine.full) != 36 {
+	if theEngine == nil || theEngine.mnemonic == nil || len(theEngine.pipeline) != 18 || len(theEngine.full) != 36 {
 		t.Fatal("the engine does not hold the rules of the spec")
+	}
+}
+
+func TestEngineRequiresOneMnemonicRule(t *testing.T) {
+	for _, count := range []int{0, 1, 2} {
+		spec, err := decodeSpec(embeddedFiles(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var mnemonic json.RawMessage
+		var standard []json.RawMessage
+		for _, raw := range spec.rules.Pipeline {
+			var head ruleHead
+			if err := json.Unmarshal(raw, &head); err != nil {
+				t.Fatal(err)
+			}
+			if head.Kind == "mnemonic" {
+				mnemonic = raw
+			} else {
+				standard = append(standard, raw)
+			}
+		}
+		// A mnemonic need not be the last entry in the source pipeline.
+		spec.rules.Pipeline = nil
+		for i := 0; i < count; i++ {
+			spec.rules.Pipeline = append(spec.rules.Pipeline, mnemonic)
+		}
+		spec.rules.Pipeline = append(spec.rules.Pipeline, standard...)
+		e, err := newEngine(spec)
+		if count != 1 {
+			if err == nil {
+				t.Errorf("accepted %d mnemonic rules", count)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, strict := range []bool{false, true} {
+			hits := e.detect(textFromString("seed: abandon ability able about"), detectOpts{strict: strict})
+			if len(hits) != 1 || hits[0].id != "mnemonic" {
+				t.Errorf("strict=%v: got %+v, want one mnemonic hit", strict, hits)
+			}
+		}
 	}
 }
 
