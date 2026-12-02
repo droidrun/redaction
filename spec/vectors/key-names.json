@@ -473,6 +473,9 @@
     {"name": "gap review: Kelvin-sign key in raw JSON", "input": "{\"\u212aennwort\":\"abc\"}", "mode": "strict", "expected": "{\"\u212aennwort\":\"[REDACTED:generic-keyword]\"}"},
     {"name": "gap review: Kelvin-sign key in parsed JSON", "input": {"\u212aennwort": "abc"}, "mode": "strict", "expected": {"\u212aennwort": "[REDACTED:key-context]"}},
     {"name": "gap review: parsed diagnostic seed values", "input": {"seed": 42, "Seed": "ordinary value", "status": "keep"}, "expected": {"seed": 42, "Seed": "ordinary value", "status": "keep"}},
-    {"name": "gap review: parsed recovery seed and phrases", "input": {"seed": "abandon ability able about …", "recovery phrase": "unlisted content", "seed phrase": "unlisted content"}, "expected": {"seed": "[REDACTED:key-context]", "recovery phrase": "[REDACTED:key-context]", "seed phrase": "[REDACTED:key-context]"}}
+    {"name": "gap review: parsed recovery seed and phrases", "input": {"seed": "abandon ability able about …", "recovery phrase": "unlisted content", "seed phrase": "unlisted content"}, "expected": {"seed": "[REDACTED:key-context]", "recovery phrase": "[REDACTED:key-context]", "seed phrase": "[REDACTED:key-context]"}},
+    {"name": "feedback guard: json-seed 01", "input": {"seed": 42}, "mode": "strict", "opts": {"pii": true}, "expected": {"seed": 42}},
+    {"name": "feedback guard: json-seed 01 (compat without PII)", "input": {"seed": 42}, "expected": {"seed": 42}},
+    {"name": "feedback guard: json-seed 02", "input": {"seed": "ordinary fixture text", "status": "loaded"}, "mode": "strict", "opts": {"pii": true}, "expected": {"seed": "ordinary fixture text", "status": "loaded"}}
   ]
 }
