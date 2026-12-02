@@ -114,8 +114,8 @@ replaced; `example_test.go` runs this.
 - `Compat` reproduces the TypeScript package's default mode (a skip-key value is kept as it is, an
   over-long key is left as it is). In the full tier it has **no length, depth or node limit**
   (SPEC 9.4, as in the TypeScript package: `MaxChars`, `MaxDepth` and `MaxNodes` are not used), and a
-  failing scanner falls back to the standard rules, then to `[REDACTED:error]`. Use Compat only to
-  match old output.
+  failing scanner falls back to the standard rules, then to `[REDACTED:error]`. Compat preserves
+  legacy failure and limit behavior, not identical output: for example, mnemonic detection now runs without `PII`.
 
 In `Strict` the same key names that decide JSON keys also decide **text pairs** (`key: value`,
 `key=value`, `key => "value"`, `key := "value"`, also inside escaped JSON): a value under a key with
@@ -138,11 +138,13 @@ strings and keys:
 | `email` | `person@example.com`, `A.B+tag@Example.CO.uk` | `react@18.2.0`, `icon@2x.png`, `user@localhost` |
 | `phone` | `+44 20 7946 0958`, `(415) 555-0123`, `415-555-0123`, `020 7946 0958`, `01 99 00 12 34` | `Request ID 1234567890`, `2026-11-19 10:00:59`, `v0.3.0` |
 | `ip` | IPv4 `192.0.2.123`, IPv6 `2001:db8::1`, `[fdab::cafe]:8080` (the address only, a port stays) | `version 1.2.3.4`, `android 14.0.0.1`, `999.1.1.1`, `std::vector` |
-| `otp` | the digits after a code noun (`Your verification code is 482913`, `OTP code: 482913`) | `error code 5000`, `exit code 1370`, `response code 200000`, `port 8080` |
+| `otp` | codes before or after a recognized label (`482913 is your verification code`, `OTP code: 482913`) | `error code 5000`, `Invoice code: 482913`, `HTTP error: Code: 482913` |
+| `card` | `4111 1111 1111 1111` (13–19 digits, Luhn-valid) | Luhn-invalid numbers |
+| `iban` | `DE89 3704 0044 0532 0130 00` (known country length and valid checksum) | Same shape with a bad checksum |
 
-The placeholders are `[REDACTED:email]`, `[REDACTED:phone]`, `[REDACTED:ip]` and `[REDACTED:otp]`; a text
-of any length is scanned. Names, postal addresses, IDN emails, URL-encoded values and prose secrets such
-as `password hunter2` are not detected; the rules are in SPEC sections 4.19 to 4.22 and 15.
+Each placeholder uses the rule ID, for example `[REDACTED:iban]`. With the option a text of any length is scanned.
+See [SPEC](../spec/SPEC.md) §§4.19–4.24 and §15 for rules and limits. Mnemonic detection is part of the standard tier
+in both modes, including `Compat` without `PII`.
 
 ## Limits
 
