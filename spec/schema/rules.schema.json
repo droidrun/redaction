@@ -166,13 +166,21 @@
                 },
                 "minItems": 1
               },
+              "ignoreAfterLabels": {
+                "type": "array",
+                "items": {"type": "string", "pattern": "^[a-z]+( [a-z]+)+$", "maxLength": 64},
+                "minItems": 1
+              },
               "afterGapClass": {
                 "type": "string",
                 "minLength": 1
               },
               "check": {
                 "enum": [
-                  "ipv6"
+                  "ipv6",
+                  "ipv6-zone",
+                  "otp-alphanumeric",
+                  "luhn"
                 ]
               },
               "minColons": {
@@ -187,6 +195,15 @@
               "ignoreAfterClass": {
                 "type": "string",
                 "minLength": 1
+              },
+              "ignoreDate": {
+                "type": "boolean"
+              },
+              "numericEdges": {
+                "enum": [
+                  "run",
+                  "code"
+                ]
               }
             }
           },
@@ -676,6 +693,70 @@
                   "minLength": 1
                 },
                 "minItems": 1
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "kind",
+              "label",
+              "pattern",
+              "lineEnd",
+              "gapClass",
+              "ignoreBeforeClass"
+            ],
+            "properties": {
+              "id": {
+                "pattern": "^[a-z0-9-]+$",
+                "type": "string"
+              },
+              "kind": {
+                "const": "mnemonic"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "pattern": {
+                "type": "string",
+                "minLength": 1
+              },
+              "lineEnd": {
+                "type": "string",
+                "minLength": 1
+              },
+              "gapClass": {
+                "type": "string",
+                "minLength": 1
+              },
+              "ignoreBeforeClass": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "kind",
+              "pattern"
+            ],
+            "properties": {
+              "id": {
+                "pattern": "^[a-z0-9-]+$",
+                "type": "string"
+              },
+              "kind": {
+                "const": "iban"
+              },
+              "pattern": {
+                "type": "string",
+                "minLength": 1
               }
             }
           }

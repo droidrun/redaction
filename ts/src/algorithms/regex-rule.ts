@@ -25,11 +25,14 @@ type Filter = {
     ignoreStatusWords?: boolean;
     ignoreSuffixes?: string[];
     ignoreAfterWords?: string[];
+    ignoreAfterLabels?: string[];
     afterGapClass?: string;
     ignoreBeforeClass?: string;
     ignoreAfterClass?: string;
     check?: string;
     minColons?: number;
+    numericEdges?: 'run' | 'code';
+    ignoreDate?: boolean;
 };
 type RegexRule = Rule &
     Filter & {
@@ -40,19 +43,46 @@ type RegexRule = Rule &
     };
 type CookieRule = Rule & Filter & { prefix: string; plainChar: string; escapeStop: string };
 
-/** The named checks a `regex` rule may ask for (SPEC 5.8); an unknown name stops the package at load. */
+/** The named checks a `regex` rule may ask for (SPEC 5.8–5.9); an unknown name stops the package at load. */
 function prepareCheck(filter: Filter): (value: string) => boolean {
     if (filter.check === undefined) return () => true;
     if (filter.check === 'ipv6') return (value) => isIpv6(value, filter.minColons ?? 0);
+    if (filter.check === 'ipv6-zone') return (value) => isIpv6(value.slice(0, value.indexOf('%')), filter.minColons ?? 0);
+    if (filter.check === 'otp-alphanumeric') return (value) => /[0-9]/.test(value);
+    if (filter.check === 'luhn') {
+        return (value) => {
+            let sum = 0;
+            let doubled = false;
+            for (let i = value.length - 1; i >= 0; i -= 1) {
+                const digit = value.charCodeAt(i) - 48;
+                if (digit < 0 || digit > 9) continue;
+                const term = doubled ? 2 * digit : digit;
+                sum += term > 9 ? term - 9 : term;
+                doubled = !doubled;
+            }
+            return sum % 10 === 0;
+        };
+    }
     throw new Error('unknown check in the spec');
 }
 
 /** True when the word before the match is one of the listed words (SPEC 4.1 `ignoreAfterWords`). */
 function prepareContext(filter: Filter): (text: string, matchStart: number) => boolean {
     const words = filter.ignoreAfterWords;
-    if (words === undefined) return () => false;
+    const labels = filter.ignoreAfterLabels;
+    if (words === undefined && labels === undefined) return () => false;
     const isGap = filter.afterGapClass === undefined ? () => false : charTest(filter.afterGapClass);
-    return (text, matchStart) => words.includes(wordBefore(text, matchStart, isGap));
+    return (text, matchStart) => {
+        if (words?.includes(wordBefore(text, matchStart, isGap))) return true;
+        if (labels === undefined) return false;
+        let end = matchStart;
+        while (end > 0 && matchStart - end < 64 && /[ \t:=#]/.test(text[end - 1]!)) end -= 1;
+        return labels.some((label) => {
+            const start = end - label.length;
+            return start >= 0 && (start === 0 || !/[A-Za-z0-9_]/.test(text[start - 1]!))
+                && foldLower(text.slice(start, end)) === label;
+        });
+    };
 }
 
 /** True when the lower-cased candidate ends with one of the listed literals (SPEC 4.1 `ignoreSuffixes`). */
@@ -78,6 +108,23 @@ function prepareEdges(filter: Filter): (text: string, matchStart: number, matchE
     };
 }
 
+/** Do not match the first or last group of a longer numeric identifier, date, time or version. */
+function numericFragment(text: string, start: number, end: number, mode: Filter['numericEdges']): boolean {
+    if (mode === undefined) return false;
+    const before = text[start - 1] ?? '';
+    const after = text[end] ?? '';
+    const digitBefore = /[0-9]/.test(text[start - 2] ?? '');
+    const digitAfter = /[0-9]/.test(text[end + 1] ?? '');
+    if (mode === 'run') {
+        return /[+.-]/.test(before) || (before === ' ' && digitBefore) || (/[ .-]/.test(after) && digitAfter);
+    }
+    return (/[-./:]/.test(before) && digitBefore) || (/[-./:]/.test(after) && digitAfter);
+}
+
+const COMPACT_DATE = /^(?:19|20)[0-9]{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])$/;
+const DATE_YEAR = /^(?:19|20)[0-9]{2}$/;
+const DATE_TAIL = /^(?:-(?:0[1-9]|1[0-2])-|\/(?:0[1-9]|1[0-2])\/|\.(?:0[1-9]|1[0-2])\.)(?:0[1-9]|[12][0-9]|3[01])/;
+
 function prepareFilter(filter: Filter): (text: string, candidate: Candidate) => boolean {
     const hasClass = filter.requireClass === undefined ? () => true : containsTest(filter.requireClass);
     const passesCheck = prepareCheck(filter);
@@ -93,6 +140,14 @@ function prepareFilter(filter: Filter): (text: string, candidate: Candidate) => 
         if (hasIgnoredSuffix(value)) return false;
         if (hasIgnoredContext(text, matchStart)) return false;
         if (isPiece(text, matchStart, matchEnd)) return false;
+        if (numericFragment(text, start, end, filter.numericEdges)) return false;
+        if (filter.ignoreDate === true) {
+            // The optional in-capture SMS prefix changes the mask, not the date test.
+            const code = value.replace(/^[Gg]-/, '');
+            if (COMPACT_DATE.test(code) || (DATE_YEAR.test(code) && DATE_TAIL.test(text.slice(end, end + 6)))) {
+                return false;
+            }
+        }
         if (!passesCheck(value)) return false;
         return !(filter.dropPlaceholder === true && isPlaceholderValue(text, start, end));
     };

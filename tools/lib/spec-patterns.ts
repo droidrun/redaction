@@ -75,10 +75,12 @@ const LITERAL_FIELDS = new Set([
     'newline',
     'dash',
     'check',
+    'numericEdges',
     'plainWords',
     'queryOnlyKeys',
     'ignoreSuffixes',
     'ignoreAfterWords',
+    'ignoreAfterLabels',
     'schemeKeys',
     'schemeWords',
 ]);
