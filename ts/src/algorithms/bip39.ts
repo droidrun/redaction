@@ -1,17 +1,39 @@
-import { foldLower } from '../portable.js';
+import { charTest, foldLower, runEnd } from '../portable.js';
 import { ALGORITHMS_SPEC } from '../spec.js';
 
 const WORDS = new Map(ALGORITHMS_SPEC.mnemonic.words.map((word, index) => [word, index]));
-const PREFIX = /[ \t]*([A-Za-z]{3,8})[ \t]+([A-Za-z]{3,8})[ \t]+([A-Za-z]{3,8})(?![A-Za-z0-9_])/y;
+const PREFIX_WORD = /[A-Za-z]{3,8}(?![A-Za-z0-9_])/y;
+export const isMnemonicListGap = charTest('{{MNEMONIC_LIST_GAP}}');
+const isSpace = (unit: string): boolean => unit === ' ' || unit === '\t';
+export const SEED_PREFIX_WORDS = 3;
 
 export function bip39Word(word: string): number | undefined {
     return WORDS.get(foldLower(word));
 }
 
-export function beginsWithBip39Words(value: string, start = 0): boolean {
-    PREFIX.lastIndex = start;
-    const match = PREFIX.exec(value);
-    return match !== null && match.slice(1).every((word) => bip39Word(word) !== undefined);
+function bip39WordEnd(value: string, start: number, limit: number): number {
+    PREFIX_WORD.lastIndex = start;
+    const match = PREFIX_WORD.exec(value);
+    const end = PREFIX_WORD.lastIndex;
+    return match !== null && end <= limit && bip39Word(match[0]) !== undefined ? end : start;
+}
+
+/** Count leading words within one item; `end` includes intervening and trailing list gaps. */
+export function bip39Prefix(value: string, start: number, limit: number, max = Infinity): { count: number; end: number } {
+    let end = runEnd(value, start, isSpace, limit - start);
+    let count = 0;
+    while (end < limit && count < max) {
+        const wordEnd = bip39WordEnd(value, end, limit);
+        if (wordEnd === end) break;
+        end = wordEnd;
+        if (++count === max) break;
+        end = runEnd(value, end, isMnemonicListGap, limit - end);
+    }
+    return { count, end };
+}
+
+export function beginsWithBip39Words(value: string): boolean {
+    return bip39Prefix(value, 0, value.length, SEED_PREFIX_WORDS).count === SEED_PREFIX_WORDS;
 }
 
 // FIPS 180-4 SHA-256 round constants. BIP39 entropy (16–32 bytes) fits one padded block.

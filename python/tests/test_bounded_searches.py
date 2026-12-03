@@ -1,12 +1,13 @@
-"""Searches that must stay bounded: a PEM header and a query value never scan the rest of the text.
+"""Searches that must stay bounded for PEM headers, query values, and rejected seeds.
 
 Expected values were produced by the TypeScript package (its unbounded searches give the same output).
 """
 
 import time
+from types import SimpleNamespace
 
 import pytest
-from droidrun_redaction import redact_text
+from droidrun_redaction import _mnemonic, redact_text
 
 HEADER = "-----BEGIN PRIVATE KEY-----"
 FOOTER = "-----END PRIVATE KEY-----"
@@ -65,3 +66,22 @@ def test_a_query_value_does_not_scan_the_rest_of_the_text():
     result = redact_text(text, mode="compat")
     assert time.perf_counter() - started < 5
     assert result.value == "?password=[REDACTED:generic-keyword] " * repeats
+
+
+def test_repeated_rejected_seeds_do_not_seek_value_ends(monkeypatch):
+    # Counting extent searches is deterministic: even one full suffix scan per rejection is quadratic.
+    extent_searches = 0
+
+    def counted(pattern):
+        def search(text, start, limit):
+            nonlocal extent_searches
+            extent_searches += 1
+            return pattern.search(text, start, limit)
+
+        return SimpleNamespace(search=search)
+
+    monkeypatch.setattr(_mnemonic, "_FIRST_BARE_STOP", counted(_mnemonic._FIRST_BARE_STOP))
+    monkeypatch.setattr(_mnemonic, "_BARE_STOP", counted(_mnemonic._BARE_STOP))
+    text = "seed=1234 " * 8_000
+    assert redact_text(text, mode="compat").value == text
+    assert extent_searches == 0

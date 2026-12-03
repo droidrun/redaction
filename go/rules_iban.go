@@ -40,11 +40,14 @@ func (r *ibanRule) scan(t *text) []ibanShape {
 		if length == 0 {
 			continue
 		}
-		spaced := end < t.length() && t.units[end] == ' '
+		var separator uint16
+		if end < t.length() && (t.units[end] == ' ' || t.units[end] == '-') {
+			separator = t.units[end]
+		}
 		size := 4
 		for size < length && end < t.length() {
-			if spaced && size%4 == 0 {
-				if t.units[end] != ' ' || end+1 == t.length() {
+			if separator != 0 && size%4 == 0 {
+				if t.units[end] != separator || end+1 == t.length() {
 					break
 				}
 				end++
@@ -80,7 +83,7 @@ func validIBAN(shape []uint16) bool {
 			switch {
 			case digitSet.has(unit):
 				remainder = (10*remainder + int(unit-'0')) % 97
-			case unit != ' ':
+			case asciiLetters.has(unit):
 				remainder = (100*remainder + int((unit|0x20)-'a') + 10) % 97
 			}
 		}

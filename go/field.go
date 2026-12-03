@@ -6,8 +6,6 @@ import (
 	"strings"
 )
 
-const fieldSeedPrefixBytes = 256
-
 // KeyVerdict says what the key name makes of the values below it: VerdictNone, VerdictString
 // (a string is replaced, a number is kept: `tokens`, `max_tokens`) or VerdictAny (a string and a
 // number are replaced: `password`, `pin`). It is the verdict RedactJSON uses for an object key.
@@ -51,8 +49,10 @@ func redactFieldNumber(verdict Verdict, value any) any {
 }
 
 func redactFieldText(key, text string) string {
-	if exceedsChars(text, theEngine.limits(Options{}).maxChars) ||
-		theEngine.stringKeyVerdict(decodeUTF8(key), len(text), fieldSeedPrefixBytes, func(at int) uint16 { return uint16(text[at]) }) == VerdictNone {
+	maxChars := theEngine.limits(Options{}).maxChars
+	// Seed prefixes are ASCII, so the character budget also bounds the byte probe.
+	if exceedsChars(text, maxChars) ||
+		theEngine.stringKeyVerdict(decodeUTF8(key), len(text), maxChars, func(at int) uint16 { return uint16(text[at]) }) == VerdictNone {
 		out, _ := RedactText(text, Options{})
 		return out
 	}

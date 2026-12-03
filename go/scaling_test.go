@@ -144,3 +144,18 @@ func TestAttackStringsRunMemoIsPerPart(t *testing.T) {
 		t.Fatalf("170 starts cost %v, 2 starts %v: the long run is measured again at every start", many, few)
 	}
 }
+
+func TestRejectedSeedAssignmentsScaleLinearly(t *testing.T) {
+	scan := func(input string) {
+		if got := theEngine.mnemonic.scan(textFromString(input), nil); len(got) != 0 {
+			t.Errorf("numeric seed assignments produced %d mnemonic hits", len(got))
+		}
+	}
+	const assignment = "seed=1234 "
+	small := shortest(t, "8,000 rejected seeds", strings.Repeat(assignment, 8_000), scan)
+	large := shortest(t, "80,000 rejected seeds", strings.Repeat(assignment, 80_000), scan)
+	t.Logf("8,000 assignments: %v; 80,000: %v", small, large)
+	if large > ratioLimit*max(small, ratioFloor) {
+		t.Fatalf("rejected seed assignments did not scale linearly: %v vs %v", small, large)
+	}
+}

@@ -148,6 +148,14 @@ in both modes, including `Compat` without `PII`.
 
 ## Limits
 
+- Seed phrases split over lines, numbered, or separated by hyphens or nonbreaking spaces may be missed or only partly masked.
+- An apostrophe after a letter, digit or underscore never opens a quote, so `users' seed: 'pipe' …` stays masked.
+  In a single-quoted repr, this can leave a prefixed string such as `r' mnemonic: zzz'` unclosed and mask the next
+  field too (`{'note': r' mnemonic: zzz', 'hour':42}`). This over-masks; it never leaks. JSON input is unaffected.
+- Cards and IBANs grouped with nonbreaking spaces, dots or newlines may be missed. `payment for order 4111111111111111`
+  stays visible because `order` suppresses the card rule.
+- Compound localized password keys (`DB_PASSWORT`, `neuesPasswort`) and ASCII spellings (`haslo`, `sifre`, `contrasena`) may be missed.
+
 Defaults come from the spec (`spec/algorithms.json`): 4,000,000 UTF-16 units per text or in total
 per JSON value, depth 64, 500,000 values, keys up to 4,096 units. Lengths and offsets count UTF-16
 code units, as the TypeScript package does (an astral character is two units).

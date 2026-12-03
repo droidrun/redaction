@@ -21,10 +21,10 @@ export function prepareIban(rule: IbanRule): (text: string) => IbanShape[] {
             let compact = match[0].toUpperCase();
             const length = lengths[compact.slice(0, 2)];
             if (length === undefined) continue;
-            const spaced = text[end] === ' ';
+            const separator = text[end] === ' ' || text[end] === '-' ? text[end] : undefined;
             while (compact.length < length) {
-                if (spaced && compact.length % 4 === 0) {
-                    if (text[end] !== ' ') break;
+                if (separator !== undefined && compact.length % 4 === 0) {
+                    if (text[end] !== separator) break;
                     end += 1;
                 }
                 const unit = text[end];
