@@ -84,11 +84,11 @@ function collectPiiHits(text: string): Hit[] {
 /** Every secret range the deterministic rules find in `text`, overlapping
  *  ranges merged. Earlier rules win equal starts (the merged hit keeps the first
  *  rule's id). */
-export function detectSyncHits(text: string, opts: DetectOpts = {}, full: readonly Hit[] = []): Hit[] {
+export function detectSyncHits(text: string, opts: DetectOpts = {}, full: readonly Hit[] = [], extension = true, strings?: readonly Range[]): Hit[] {
     if (text.length < scanFloor(opts)) return [];
     const hits = collectHits(RULE_LISTS[opts.mode ?? 'compat'], text);
     const pii = opts.pii === true ? collectPiiHits(text) : [];
     const selected = dedupeRanges([...full, ...hits, ...pii]).map((hit) => hit.range);
-    const mnemonicHits = scanMnemonic(text, selected).map((range) => ({ ruleId: MNEMONIC_ID, range }));
+    const mnemonicHits = scanMnemonic(text, selected, extension, strings).map((range) => ({ ruleId: MNEMONIC_ID, range }));
     return dedupeRanges([...full, ...hits, ...mnemonicHits, ...pii]);
 }

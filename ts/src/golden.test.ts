@@ -10,6 +10,7 @@
  *  - the AWS secret access key, which the full tier now reports over the whole secret (SPEC 4.17, decided 2026-11-18);
  *  - 24 cases whose object key is itself a full-tier secret: the async path scans keys with the full rules and the
  *    key is now its placeholder (SPEC 9.4); 5 more differ only in the hit id of such a key;
+ *  - nine escaped-cookie cases now fail closed with valid JSON (SPEC 9.1);
  *  - 120 key-collision cases (both tiers): keys that redact to one key keep every value, the later ones are
  *    numbered `#2`, `#3` (SPEC 8); the recorded output lost values.
  */
@@ -139,7 +140,9 @@ function expectCollisionCase(
     }
 }
 
-test('every corpus case gives the recorded result, but the AWS correction and the keys', async () => {
+const JSON_ESCAPE_CASES = [7, 15, 23, 59, 67, 75, 111, 119, 127].map((n) => `cookie-escape-${n}`);
+
+test('every corpus case gives the recorded result, except for the documented changes', async () => {
     const differing: string[] = [];
     for (const item of GOLDEN.cases) {
         const now = await replayCase(api as never, item);
@@ -186,13 +189,21 @@ test('every corpus case gives the recorded result, but the AWS correction and th
             });
             continue;
         }
+        if (JSON_ESCAPE_CASES.includes(item.id)) {
+            const input = item.input as string;
+            const expected = { out: '"[REDACTED:error]"', hits: [['error', 0, input.length]] };
+            expect(() => JSON.parse(input)).not.toThrow();
+            expect(now.sync as unknown).toEqual(expected);
+            expect(now.async as unknown).toEqual(expected);
+            continue;
+        }
         const expected = AWS_CORRECTION[item.id as keyof typeof AWS_CORRECTION];
         expect(item.input).toBe(expected?.input);
         expect(item.async.out).toBe(expected?.recordedOut);
         expect(JSON.stringify(now.sync)).toBe(JSON.stringify(item.sync));
         expect(now.async as unknown).toEqual({ out: expected?.out, hits: expected?.hits });
     }
-    const listed = [...Object.keys(AWS_CORRECTION), ...HIT_ID_CASES, ...KEY_CASES, ...COLLISION_CASES, ...MNEMONIC_WINDOW_CASES];
+    const listed = [...Object.keys(AWS_CORRECTION), ...HIT_ID_CASES, ...KEY_CASES, ...COLLISION_CASES, ...MNEMONIC_WINDOW_CASES, ...JSON_ESCAPE_CASES];
     expect([...differing].sort()).toEqual([...listed].sort());
 }, 120_000);
 

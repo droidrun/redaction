@@ -2,216 +2,165 @@
 
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from heapq import merge
 from typing import Any
 
-from ._bip39 import LIST_GAP, SEED_PREFIX_WORDS, WORDS as BIP39_WORDS, bip39_prefix, valid_bip39_checksum
+from ._bip39 import SEED_PREFIX_WORDS, WORDS as BIP39_WORDS, valid_bip39_checksum
+from ._letters import code_point_at, is_letter, passes_letter_guard
 from ._patterns import Range, char_test, compile_pattern, fold_lower, run_end, run_pattern, search_from
 from ._placeholder import placeholder_end_at
-from ._runs import closing_quote
 from ._spec import ALGORITHMS
 
-_VALUE_STOPS = ",}];"
-_MNEMONIC_QUERY_END = re.compile(r"[&#]")
-_FIRST_BARE_STOP = compile_pattern(r"{{MNEMONIC_LIST_GAP}}|[{}]")
-_BARE_STOP = compile_pattern(r"{{MNEMONIC_LIST_GAP}}|[{}:=]")
-_PATH_STOP = compile_pattern(r"{{MNEMONIC_LIST_GAP}}|[.{}:=]")
-_TERMINAL_PUNCTUATION = re.compile(r"[.!?)…]+")
-_STRING_SYNTAX = re.compile(r"""\\+["']?|["'\r\n\u2028\u2029]""")
-_ASCII_TOKEN_UNIT = re.compile(r"[A-Za-z0-9_]")
-_QUOTES = "\"'"
+_VALUE_STOPS = ",}];\"'"
+_QUERY_END = re.compile(r"[&#]")
+_JSON_NON_STRING = re.compile(r"[0-9{\-]|(?:true|false|null)(?=[ \t\r\n,}\]]|$)")
+_QUOTES = ('"', "'")
+_SPACE = run_pattern(r"[ \t]")
+_SLASHES = run_pattern(r"[\\]")
+_TERMINAL_PUNCTUATION = run_pattern(r"[.!?)…]")
+_ASSIGNMENT_GAP = run_pattern(r"[ \t\r\n\u2028\u2029\"'\].!?]")
+_IS_LIST_GAP = char_test("{{MNEMONIC_LIST_GAP}}")
 
 
-@dataclass(slots=True)
-class _StringFrame:
-    key: int
-    end: int
-
-
-def _enclosing_strings(text: str, label: re.Pattern[str]) -> dict[int, _StringFrame]:
-    """Record each label's enclosing quote frame before applying that quote event."""
-    bounds: dict[int, _StringFrame] = {}
-    stack: list[_StringFrame] = []
-    active: dict[int, _StringFrame] = {}
-    labels = label.finditer(text)
-    match = next(labels, None)
-    if match is None:
-        return bounds
-    for event in _STRING_SYNTAX.finditer(text):
-        start, end = event.span()
-        quote = text[end - 1]
-        if quote == "\\":
-            continue  # A slash run without a following quote is not a syntax event.
-        while match is not None and match.start() < end:
-            if stack:
-                bounds[match.start()] = stack[-1]
-            match = next(labels, None)
-        if quote in _QUOTES:
-            slashes = end - start - 1
-            layer = 0
-            while slashes % 2:
-                layer += 1
-                slashes //= 2
-            key = 2 * layer + (quote == "'")
-            closing = active.get(key)
-            if closing is None:
-                apostrophe = quote == "'" and start > 0 and _ASCII_TOKEN_UNIT.fullmatch(text, start - 1, start) is not None
-                if not apostrophe and (not stack or key // 2 >= stack[-1].key // 2):
-                    frame = _StringFrame(key, len(text))
-                    stack.append(frame)
-                    active[key] = frame
+def _plain_end(text: str, start: int, limit: int) -> int:
+    at = start
+    while at < limit:
+        unit = text[at]
+        if unit in " \t,;":
+            at += 1
+        elif unit == "\\" and at + 1 < limit and text[at + 1] in "tnr":
+            at += 2
         else:
-            closing = None
-        if quote not in _QUOTES or closing is not None:
-            while stack:
-                frame = stack.pop()
-                frame.end = start
-                del active[frame.key]
-                if frame is closing:
-                    break
-        if match is None and not stack:
             break
-    return bounds
+    return at
 
 
-def _field_path_end(text: str, at: int, limit: int, space: re.Pattern[str]) -> int:
-    """Probe one bare, quoted or structured key and return the furthest checked offset."""
-    def atom(start: int) -> int:
-        if start >= limit:
-            return start
-        if text[start] in _QUOTES:
-            close = closing_quote(text, start + 1, text[start], 0, limit)
-            return close[0] + 1 if close is not None else start
-        stop = _PATH_STOP.search(text, start, limit)
-        return stop.start() if stop is not None else limit
+def _inner_apostrophe(text: str, at: int) -> bool:
+    return (
+        text[at] == "'" and not passes_letter_guard(text, at)
+        and at + 1 < len(text) and is_letter(code_point_at(text, at + 1))
+    )
 
-    end = atom(at)
-    depth = 0
-    while end < limit:
-        if text[end] == "[":
-            depth += 1
-            end = atom(run_end(space, text, end + 1, limit - end - 1))
-        elif text[end] == ".":
-            end = atom(end + 1)
-        elif depth:
-            close = run_end(space, text, end, limit - end)
-            if close == limit or text[close] != "]":
+
+def _word_end(text: str, start: int, limit: int) -> int:
+    at = start
+    while at < limit:
+        code = code_point_at(text, at)
+        if not is_letter(code):
+            break
+        at += 2 if code > 0xFFFF else 1
+        if at + 1 < limit and text[at] == "'" and is_letter(code_point_at(text, at + 1)):
+            at += 1
+    return at
+
+
+def _initial_quote_end(text: str, start: int, limit: int, quote: str) -> int:
+    """Stop before the run of backslashes preceding an unescaped closer."""
+    slash = start
+    for at in range(start, limit):
+        unit = text[at]
+        if (at - slash) % 2 == 0 and (unit == '"' or (unit == quote and not _inner_apostrophe(text, at))):
+            return slash
+        if unit != "\\":
+            slash = at + 1
+    return limit
+
+
+def _followed_by_assignment(text: str, end: int) -> bool:
+    at = run_end(_ASSIGNMENT_GAP, text, end)
+    return at < len(text) and text[at] in ":="
+
+
+def _clean_word_end(text: str, end: int, limit: int) -> bool:
+    # Sentence punctuation is allowed only if it does not introduce an attached suffix.
+    at = run_end(_TERMINAL_PUNCTUATION, text, end, limit - end)
+    if at == limit:
+        return True
+    unit = text[at:at + 1]
+    if unit == "\\":
+        delimiter = run_end(_SLASHES, text, at, limit - at)
+        if text[delimiter:delimiter + 1] in _QUOTES:
+            return True
+    return unit in ("]", "}", *_QUOTES) or _plain_end(text, at, limit) > at
+
+
+def _scan_items(
+    text: str, start: int, limit: int, parts: list[Range], label: re.Pattern[str], *, inside_quote: bool = False,
+    bare_only: bool = False,
+) -> None:
+    """Accept only complete BIP39 items; roll back all words of a rejected quoted item."""
+    at = start
+    while at < limit:
+        gap_start = at
+        at = _plain_end(text, at, limit)
+        if at == limit:
+            break
+        quote = text[at]
+        if bare_only and quote in ('[', ']', *_QUOTES):
+            break
+        if quote in "[]":
+            at += 1
+            continue
+        if quote not in _QUOTES:
+            end = _word_end(text, at, limit)
+            word = text[at:end]
+            if (
+                fold_lower(word) not in BIP39_WORDS
+                or (not inside_quote and word in ("true", "false")
+                    and gap_start > 0 and text[gap_start - 1] in '"[]')
+                or not _clean_word_end(text, end, limit) or _followed_by_assignment(text, end)
+                or label.match(text, at)
+            ):
                 break
-            depth -= 1
-            end = close + 1
-        else:
+            parts.append((at, end))
+            at = end
+            continue
+        if at == gap_start and not (at == start and not parts) and text[at - 1] != "[":
+            # An adjacent double quote can close the JSON string carrying the label.
+            if quote == '"':
+                break
+            at += 1
+            continue
+        before = len(parts)
+        word = _plain_end(text, at + 1, limit)
+        while word < limit and text[word] != quote:
+            end = _word_end(text, word, limit)
+            if fold_lower(text[word:end]) not in BIP39_WORDS:
+                break
+            parts.append((word, end))
+            word = _plain_end(text, end, limit)
+        if (
+            len(parts) == before or word == limit or text[word] != quote
+            or (word + 1 < len(text) and (is_letter(code_point_at(text, word + 1)) or text[word + 1] in "0123456789_"))
+            or _followed_by_assignment(text, word + 1)
+        ):
+            del parts[before:]
             break
+        at = word + 1
+
+
+def _ordinary_end(text: str, start: int, limit: int, label: re.Pattern[str]) -> int:
+    """Read an ordinary value (such as a URL or backup name) for a named label."""
+    at = end = start
+    while at < limit:
+        atom = at
+        if atom != start and label.match(text, atom):
+            break
+        while at < limit:
+            unit = text[at]
+            if unit in ' \t,;{}[]"\\' or (unit == "'" and not _inner_apostrophe(text, at)):
+                break
+            if atom != start and unit in ":=":
+                break
+            at += 1
+        if at == atom or (atom != start and (text[at:at + 1] == "[" or _followed_by_assignment(text, at))):
+            break
+        end = at
+        at = run_end(_SPACE, text, at, limit - at)
     return end
 
 
-def _keyed_ranges(
-    text: str, value: Range, initial_quote: str | None, json_key: bool, seed: bool, space: re.Pattern[str]
-) -> list[Range]:
-    """Scan complete items, never interpreting punctuation inside a quoted item as syntax."""
-    start, limit = value
-    if seed:
-        # Reject impossible seeds before looking for a value end; they may repeat on one long line.
-        prefix_start = run_end(LIST_GAP, text, start, limit - start)
-        _, words = bip39_prefix(text, prefix_start, limit, SEED_PREFIX_WORDS)
-        if words < SEED_PREFIX_WORDS:
-            return []
-    json_array = json_key and initial_quote is None and text[start : start + 1] == "["
-    parts: list[Range] = []
-    depth = max_depth = 0
-    count = 0
-    at = end = start
-    list_punctuation = False
-    ordinary = False
-    checked_through = start
-    last_quote = None
-    while at < limit:
-        unit = text[at]
-        first_quote = at == start and initial_quote is not None
-        if not first_quote and unit in " \t":
-            at = run_end(space, text, at, limit - at)
-            continue
-        quote = initial_quote if first_quote else unit if unit in _QUOTES else None
-        if not first_quote and quote is not None and at > start and text[at - 1] == "\\":
-            slash = at - 1
-            while slash > start and text[slash - 1] == "\\":
-                slash -= 1
-            if (at - slash) % 2:
-                break
-        if at > start and at >= checked_through and unit not in ",;]":
-            checked_through = _field_path_end(text, at, limit, space)
-            operator = run_end(space, text, checked_through, limit - checked_through)
-            if checked_through > at and operator < limit and text[operator] in ":=":
-                break
-        if not first_quote and unit in ",;[]":
-            if ordinary or (unit == "]" and depth == 0):
-                break
-            list_punctuation = True
-            at += 1
-            if unit == "[":
-                depth += 1
-                max_depth = max(max_depth, depth)
-            elif unit == "]":
-                depth -= 1
-                if depth == 0:
-                    end = at
-                    if json_array:
-                        break
-            continue
-
-        first_value = at == start
-        if json_array and quote != '"':
-            break
-        if quote is None and initial_quote is not None and len(parts) == 1 and not list_punctuation:
-            break
-        left = at + 1 if quote is not None and not first_quote else at
-        if quote is not None:
-            close = closing_quote(text, left, quote, 0, limit)
-            if close is None:
-                if not first_quote:
-                    break
-                initial_quote = None  # Retry the unclosed initial contents as ordinary text.
-                continue
-            right = close[0] - close[1]
-            next_at = close[0] + 1
-        else:
-            stop = (_FIRST_BARE_STOP if first_value else _BARE_STOP).search(text, left, limit)
-            right = next_at = stop.start() if stop is not None else limit
-            if right == left:
-                break
-
-        prefix_end, words = bip39_prefix(text, left, right)
-        terminal = quote is None and words > 0 and _TERMINAL_PUNCTUATION.fullmatch(text, prefix_end, right) is not None
-        if terminal:
-            next_at = right = prefix_end
-        if prefix_end != right or not words:
-            if not first_quote and (list_punctuation or initial_quote is not None or (quote is not None and not ordinary)):
-                break
-            if run_end(space, text, left, right - left) == right:
-                break
-            ordinary = True
-        parts.append((left, right))
-        count += words
-        last_quote = quote
-        end = at = next_at
-        if terminal or (first_quote and (ordinary or json_key)):
-            break
-
-    if not parts or (seed and count < SEED_PREFIX_WORDS):
-        return []
-    if json_array:
-        if depth == 0 and max_depth == 1:
-            return [(parts[0][0], parts[-1][1])]
-        return parts
-    if depth:
-        return parts  # Keep unmatched brackets.
-    if initial_quote is None:
-        return [(start, end)]
-    if last_quote == initial_quote and text[end - 1] == initial_quote:
-        return [(start, parts[-1][1])]
-    return parts
-
-
-def prepare_mnemonic(rule: dict[str, Any]) -> Callable[[str, tuple[Range, ...]], list[Range]]:
+def prepare_mnemonic(rule: dict[str, Any]) -> Callable[..., list[Range]]:
     """Keyed mnemonic values followed by maximal same-line BIP39 runs (SPEC 4.25)."""
     label = compile_pattern(rule["label"])
     token = compile_pattern(rule["pattern"])
@@ -223,13 +172,15 @@ def prepare_mnemonic(rule: dict[str, Any]) -> Callable[[str, tuple[Range, ...]],
     min_count = min(counts)
     min_phrase = min_count * (min_word + 1) - 1
 
-    def scan(text: str, selected: tuple[Range, ...]) -> list[Range]:
+    def scan(
+        text: str, selected: tuple[Range, ...], string_ranges: list[Range] | None = None, keyed_only: bool = False,
+    ) -> list[Range]:
         ranges: list[Range] = []
         line_end = -1
         query_end = -1
         next_selected = 0
+        next_string = 0
         position = 0
-        enclosing = _enclosing_strings(text, label)
         while (match := search_from(label, text, position)) is not None:
             position = start = match.end()
             if match.start() and blocks_before(text[match.start() - 1]):
@@ -257,34 +208,83 @@ def prepare_mnemonic(rule: dict[str, Any]) -> Callable[[str, tuple[Range, ...]],
             limit = line_end
             if match.start() and text[match.start() - 1] in "?&":
                 if query_end < start:
-                    delimiter = _MNEMONIC_QUERY_END.search(text, start, line_end)
+                    delimiter = _QUERY_END.search(text, start, line_end)
                     query_end = delimiter.start() if delimiter is not None else line_end
                 limit = query_end
-            if (frame := enclosing.get(match.start())) is not None:
-                limit = min(limit, frame.end)
             quote = match.group(2)
-            assignment = text[match.end(1) : value_start].lstrip(" \t")
-            json_key = key.startswith('"') and assignment.startswith(":") and not assignment.startswith(":=") and (
-                quote == '"' or (quote is None and text[value_start : value_start + 1] == "[")
-            )
-            found = _keyed_ranges(text, (start, limit), quote, json_key, seed, gap)
-            if found:
-                ranges.extend(found)
-                position = found[-1][1]
+            assignment = text[match.end(1):value_start].lstrip(" \t")
+            json_key = key.startswith('"') and assignment.startswith(":") and not assignment.startswith(":=")
+            if string_ranges is not None:
+                while next_string < len(string_ranges) and string_ranges[next_string][1] <= match.start():
+                    next_string += 1
+                if next_string < len(string_ranges):
+                    left, right = string_ranges[next_string]
+                    if left <= match.start():
+                        limit = min(limit, right)
+                        if start >= limit:
+                            continue
+            elif (
+                match.start() > 0 and text[match.start() - 1] == '"' and key[0] not in _QUOTES
+                and (match.start() < 2 or text[match.start() - 2] != "\\")
+            ):
+                limit = _initial_quote_end(text, match.start(), limit, '"')
+                if start >= limit:
+                    continue
+            parts: list[Range] = []
+            extra_words = 0
+            if quote is not None:
+                close = _initial_quote_end(text, start, limit, quote)
+                delimiter = run_end(_SLASHES, text, close, limit - close)
+                closed = delimiter < limit and text[delimiter] == quote
+                if seed or not closed:
+                    _scan_items(text, start, close, parts, label, inside_quote=True)
+                if closed and (bool(parts) if seed else run_end(_SPACE, text, start, close - start) < close):
+                    if seed:
+                        extra_words = len(parts) - 1
+                    parts[:] = [(start, close)]
+                    if not keyed_only and not (json_key and quote == '"'):
+                        _scan_items(text, delimiter + 1, limit, parts, label)
+                elif not seed and not closed and not parts:
+                    end = _ordinary_end(text, start, close, label)
+                    if end > start:
+                        parts.append((start, end))
+            else:
+                # Keep raw JSON scalars/objects, but accept legacy pseudo-JSON bare lists.
+                if json_key and _JSON_NON_STRING.match(text, start, start + 6):
+                    continue
+                if (
+                    not seed and not _IS_LIST_GAP(text[start:start + 1])
+                    and fold_lower(text[start:_word_end(text, start, limit)]) not in BIP39_WORDS
+                ):
+                    end = _ordinary_end(text, start, limit, label)
+                    if end > start:
+                        parts.append((start, end))
+                if not keyed_only or not parts:
+                    _scan_items(text, parts[-1][1] if parts else start, limit, parts, label, bare_only=keyed_only)
+            if len(parts) + extra_words >= (SEED_PREFIX_WORDS if seed else 1):
+                left, right = parts[0]
+                for index in range(1, len(parts)):
+                    next_start, next_end = parts[index]
+                    if _plain_end(text, right, next_start) != next_start:
+                        ranges.append((left, right))
+                        left = next_start
+                    right = next_end
+                ranges.append((left, right))
+                position = right
 
         if len(text) < min_phrase:
             return ranges
         if selected or ranges:
-            parts: list[str] = []
+            masked: list[str] = []
             cursor = 0
-            for start, end in sorted((*selected, *ranges)):
+            for start, end in merge(selected, ranges):
                 if end <= cursor:
                     continue
                 start = max(start, cursor)
-                parts.extend((text[cursor:start], "\0" * (end - start)))
+                masked.extend((text[cursor:start], "\0" * (end - start)))
                 cursor = end
-            parts.append(text[cursor:])
-            text = "".join(parts)
+            masked.append(text[cursor:])
+            text = "".join(masked)
         words: list[int] = []
         spans: list[Range] = []
 

@@ -264,7 +264,9 @@ func (w *walker) scanUnits(units []uint16) (out []uint16) {
 			}
 		}()
 	}
-	return w.e.scan(units, w.mode, w.rec)
+	mode := w.mode
+	mode.preserveJSON = true
+	return w.e.scan(units, mode, w.rec)
 }
 
 // enter visits one value. A leaf is finished at once; a container opens a frame.

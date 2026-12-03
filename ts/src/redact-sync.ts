@@ -15,7 +15,7 @@
  * become `[REDACTED:size-limit]`; an `Error` is read as name/message/stack and
  * an object with `toJSON` as its `toJSON()` result, then scanned.
  */
-import { appendHits, applyHits, limitPlaceholder, type Hit } from './hits.js';
+import { appendHits, limitPlaceholder, type Hit } from './hits.js';
 import type { RedactMode } from './mode.js';
 import {
     KEY_CONTEXT_RULE_ID,
@@ -32,6 +32,7 @@ import { buildReadPlaceholder } from './placeholder.js';
 import { ALGORITHMS_SPEC } from './spec.js';
 import { runStrictSync, strictLimits, strictWalk, type LeafResult } from './strict.js';
 import { detectSyncHits, type DetectOpts } from './sync-rules.js';
+import { redactWithJsonSafety } from './text-json.js';
 
 const { sync: SYNC_LIMITS, ruleIds: RULE_IDS } = ALGORITHMS_SPEC;
 const SIZE_LIMIT = RULE_IDS.sizeLimit;
@@ -67,8 +68,7 @@ function scanText(text: string, maxChars: number, detect: DetectOpts): { text: s
         const hit: Hit = { ruleId: SIZE_LIMIT, range: [0, text.length] };
         return { text: buildReadPlaceholder(SIZE_LIMIT), hits: [hit] };
     }
-    const hits = detectSyncHits(text, detect);
-    return { text: applyHits(text, hits), hits };
+    return redactWithJsonSafety(text, (extension, strings) => detectSyncHits(text, detect, [], extension, strings));
 }
 
 /** Redact a string with the sync rules. Never throws (a non-string is turned
@@ -194,8 +194,7 @@ function walk(value: unknown, depth: number, verdict: KeyVerdict, state: Walk): 
 /** The strict leaf scan: the sync rules, and a placeholder for the whole leaf when they fail. */
 function strictLeaf(text: string, detect: DetectOpts): LeafResult {
     try {
-        const hits = detectSyncHits(text, detect);
-        return { text: applyHits(text, hits), hits };
+        return redactWithJsonSafety(text, (extension, strings) => detectSyncHits(text, detect, [], extension, strings));
     } catch {
         return { text: buildReadPlaceholder(FAILED), hits: [{ ruleId: FAILED, range: [0, 0] }] };
     }

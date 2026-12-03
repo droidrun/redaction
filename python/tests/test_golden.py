@@ -64,6 +64,8 @@ LEGACY_PREFIX = "@secretlint/secretlint-rule-"
 KEY_COLLISION_CASES = 120
 # Repeated "tail" contains checksum-valid BIP39 windows (SPEC 4.25).
 MNEMONIC_WINDOW_CASES = {f"large-window-{index}" for index in range(7)}
+# The old cookie output split a JSON escape; the safety net now replaces the document (SPEC 9.1/9.4).
+JSON_ESCAPE_CASES = {f"cookie-escape-{index}" for index in (7, 15, 23, 59, 67, 75, 111, 119, 127)}
 # Object keys that are full-tier tokens (decided 2026-11-18): the recorded 0.2.0 output left them, or
 # redacted only the password of a URL in them; the full tier now replaces the whole key.
 DATABASE_URL = "[REDACTED:database-connection-string]"
@@ -100,6 +102,11 @@ def replay(tier, side):
         recorded = item[side]
         ids = (rule_id.removeprefix(LEGACY_PREFIX) for rule_id, _start, _end in recorded["hits"])
         counts = Counter(ids)
+        if item["id"] in JSON_ESCAPE_CASES:
+            assert result.error is None
+            assert json.loads(result.value) == "[REDACTED:error]"
+            assert dict(result.hits) == {"error": 1}
+            continue
         if item["id"] in MNEMONIC_WINDOW_CASES:
             (space, spaces), (token, _), (tail, repeats) = item["gen"]["parts"]
             assert (space, tail, repeats) == (" ", " tail ", 20_000)

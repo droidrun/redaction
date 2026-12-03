@@ -67,37 +67,3 @@ func (e *engine) errorText(rec *recorder) []uint16 {
 	rec.add(id)
 	return e.placeholders.readUnits(id)
 }
-
-// redactFullCompat is the full tier in compat mode (SPEC 9.4): when the full-tier rules fail, the
-// standard rules run alone; when those fail too, the whole text is `[REDACTED:error]`.
-func (e *engine) redactFullCompat(units []uint16, opts detectOpts, rec *recorder) []uint16 {
-	t := newText(units)
-	hits, finished := e.tryDetect(func() []hit { return e.detectFull(t, opts) })
-	if !finished {
-		hits, finished = e.tryDetect(func() []hit { return e.detect(t, opts) })
-	}
-	if !finished {
-		return e.errorText(rec)
-	}
-	rec.addHits(hits)
-	return e.splice(units, hits)
-}
-
-// redactFullStrict is the full tier in strict mode: a failure replaces the whole text (no fallback),
-// and the units beyond the scan cap are replaced by `[REDACTED:size-limit]`, merged with any hit they
-// touch. Every caller (redactText, the walker's leaf and key) has replaced a text over `maxChars`
-// before it gets here.
-func (e *engine) redactFullStrict(units []uint16, opts detectOpts, rec *recorder) []uint16 {
-	sizeLimit := e.spec.algorithms.RuleIDs.SizeLimit
-	t := newText(units)
-	hits, finished := e.tryDetect(func() []hit { return e.detectFull(t, opts) })
-	if !finished {
-		return e.errorText(rec)
-	}
-	if scanCap := e.spec.algorithms.Full.ScanCap; len(units) > scanCap {
-		hits = mergeHits(append(hits, hit{id: sizeLimit, start: scanCap, end: len(units)}))
-		rec.fail(sizeLimit)
-	}
-	rec.addHits(hits)
-	return e.splice(units, hits)
-}
