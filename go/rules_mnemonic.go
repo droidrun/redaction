@@ -76,7 +76,7 @@ const seedPrefixWords = 3
 func (r *mnemonicRule) beginsWithWords(length, maxPrefix int, unitAt func(int) uint16) bool {
 	limit := min(length, maxPrefix)
 	at := 0
-	for at < limit && r.gap.has(unitAt(at)) {
+	for at < limit && (r.gap.has(unitAt(at)) || r.lineBreak.has(unitAt(at))) {
 		at++
 	}
 	var buffer [8]uint16
@@ -90,7 +90,7 @@ func (r *mnemonicRule) beginsWithWords(length, maxPrefix int, unitAt func(int) u
 			return false
 		}
 		if count+1 < seedPrefixWords {
-			for at < limit && r.listGap.has(unitAt(at)) {
+			for at < limit && (r.listGap.has(unitAt(at)) || r.lineBreak.has(unitAt(at))) {
 				at++
 			}
 		}
@@ -104,10 +104,6 @@ func (r *mnemonicRule) isBip39Word(word []uint16) bool {
 	}
 	_, listed := r.words[foldString(word)]
 	return listed
-}
-
-func mnemonicQuote(unit uint16) bool {
-	return unit == '"' || unit == '\''
 }
 
 func (r *mnemonicRule) plainEnd(units []uint16, at, limit int) int {
@@ -163,20 +159,19 @@ func (r *mnemonicRule) innerApostrophe(units []uint16, at int) bool {
 	return units[at] == '\'' && !r.letters.passesGuard(units, at) && r.letterWidth(units, at+1) != 0
 }
 
-// initialQuoteEnd excludes the even backslash run before the closer. An unescaped double
-// quote is also a hard stop when scanning an initial single-quoted value.
-func (r *mnemonicRule) initialQuoteEnd(units []uint16, start, limit int, quote uint16) (content, delimiter int) {
-	slash := start
+// initialQuoteEnd scans only the first keyed value, not extension words.
+func (r *mnemonicRule) initialQuoteEnd(units []uint16, start, limit int, quote uint16) int {
 	for at := start; at < limit; at++ {
 		c := units[at]
-		if (at-slash)%2 == 0 && (c == '"' || (c == quote && !r.innerApostrophe(units, at))) {
-			return slash, at
+		if c == backslash {
+			at++
+			continue
 		}
-		if c != backslash {
-			slash = at + 1
+		if c == '"' || (c == quote && !r.innerApostrophe(units, at)) {
+			return at
 		}
 	}
-	return limit, limit
+	return limit
 }
 
 func (r *mnemonicRule) followedByAssignment(units []uint16, at int) bool {
@@ -187,7 +182,7 @@ func (r *mnemonicRule) followedByAssignment(units []uint16, at int) bool {
 			continue
 		}
 		switch units[at] {
-		case '"', '\'', ']', '.', '!', '?':
+		case '"', '\'', backslash, ']', '.', '!', '?':
 			at++
 			continue
 		}
@@ -196,92 +191,93 @@ func (r *mnemonicRule) followedByAssignment(units []uint16, at int) bool {
 	return at < len(units) && (units[at] == ':' || units[at] == '=')
 }
 
-func (r *mnemonicRule) cleanWordEnd(units []uint16, at, limit int) bool {
-	// Sentence punctuation can terminate a word without admitting key suffixes like .1.
-	for at < limit {
-		switch units[at] {
-		case '.', '!', '?', ')', '…':
+// Bound heuristic lookahead in raw text, where adjacent wrappers could each start a key.
+const mnemonicKeyLookahead = 256
+
+var mnemonicKeyTail = regexp.MustCompile(`^(?:[-.][\p{L}0-9_-]+|\."[^"\r\n]*"|["'\]]?\[(?:[^\[\]\r\n]|\[[^\]\r\n]*\])*\])*[ \t\r\n\x{2028}\x{2029}"'\\\].!?]*[:=]`)
+
+// quotedKey checks an apparent key, allowing escaped quotes inside serialized notes.
+func (r *mnemonicRule) quotedKey(units []uint16, at int, quote uint16) bool {
+	units = units[:min(len(units), at+mnemonicKeyLookahead)]
+	for at < len(units) && !r.lineBreak.has(units[at]) {
+		escaped := units[at] == backslash
+		if escaped {
 			at++
-			continue
+			if at == len(units) || units[at] == '\r' || units[at] == '\n' || (quote == '\'' && units[at] == '"') {
+				return false
+			}
 		}
-		break
-	}
-	if at == limit || units[at] == ']' || units[at] == '}' || mnemonicQuote(units[at]) {
-		return true
-	}
-	if units[at] == backslash {
-		end := at + 1
-		for end < limit && units[end] == backslash {
-			end++
+		if units[at] == quote {
+			next := runEnd(units, at+1, r.gap, unbounded)
+			if escaped && next < len(units) && (units[next] == ',' || units[next] == ';') {
+				return false
+			}
+			for next < len(units) && (r.lineBreak.has(units[next]) || r.gap.has(units[next])) {
+				next++
+			}
+			if next < len(units) && (units[next] == ':' || units[next] == '=') {
+				return true
+			}
+			if !escaped {
+				return false
+			}
 		}
-		if end < len(units) && mnemonicQuote(units[end]) {
-			return true
-		}
+		at++
 	}
-	return r.plainEnd(units, at, limit) > at
+	return false
 }
 
-// scanItems appends complete BIP39 items. A rejected quoted item contributes no words.
-func (r *mnemonicRule) scanItems(t *text, at, limit int, parts []span, insideQuote, bareOnly bool) []span {
+// scanWords extends a keyed match over whole words, leaving structural gaps untouched.
+func (r *mnemonicRule) scanWords(t *text, at, limit int, parts []span, boundaries map[int]jsonBoundary) []span {
 	units := t.units
-	start := at
 	for at < limit {
-		gapStart := at
+		var prior uint16
+		if at > 0 {
+			prior = units[at-1]
+		}
 		at = r.plainEnd(units, at, limit)
-		if at == limit {
+		for at < limit && mnemonicStructure(units[at]) {
+			if boundaries[at] == jsonKeyOpen {
+				return parts
+			}
+			prior = units[at]
+			at = r.plainEnd(units, at+1, limit)
+		}
+		if at >= limit || boundaries[at] == jsonBoolean || r.placeholders.endAt(t, at) >= 0 || strings.HasPrefix(t.mapped[t.byteAt(at):], "REDACTED:") || (at > 0 && r.nextLabel.MatchString(t.mapped[t.byteAt(at-1):])) {
 			break
 		}
-		quote := units[at]
-		if quote == '[' || quote == ']' {
-			if bareOnly {
-				break
-			}
-			at++
-			continue
-		}
-		if !mnemonicQuote(quote) {
-			end := r.wordEnd(units, at, limit)
-			word := t.mapped[t.byteAt(at):t.byteAt(end)]
-			booleanBoundary := !insideQuote && gapStart > 0 &&
-				(units[gapStart-1] == '"' || units[gapStart-1] == '[' || units[gapStart-1] == ']')
-			if !r.isBip39Word(units[at:end]) || (booleanBoundary && (word == "true" || word == "false")) ||
-				!r.cleanWordEnd(units, end, limit) || r.followedByAssignment(units, end) ||
-				r.nextLabel.MatchString(t.mapped[t.byteAt(at-1):]) {
-				break
-			}
-			parts = append(parts, span{at, end})
-			at = end
-			continue
-		}
-		if bareOnly {
+		end := r.wordEnd(units, at, limit)
+		if !r.isBip39Word(units[at:end]) {
 			break
 		}
-		if at == gapStart && !(at == start && len(parts) == 0) && units[at-1] != '[' {
-			// An adjacent double quote can close the surrounding JSON string.
-			if quote == '"' {
-				break
-			}
-			at++
-			continue
+		var next uint16
+		if end < len(units) {
+			next = units[end]
 		}
-		before := len(parts)
-		word := r.plainEnd(units, at+1, limit)
-		for word < limit && units[word] != quote {
-			end := r.wordEnd(units, word, limit)
-			if !r.isBip39Word(units[word:end]) {
-				break
-			}
-			parts = append(parts, span{word, end})
-			word = r.plainEnd(units, end, limit)
+		if end < limit && r.plainEnd(units, end, limit) == end && !mnemonicStructure(next) && !mnemonicPunctuation(next) {
+			break
 		}
-		if len(parts) == before || word == limit || units[word] != quote ||
-			(word+1 < len(units) && (r.letterWidth(units, word+1) != 0 || digitSet.has(units[word+1]) || units[word+1] == '_')) ||
-			r.followedByAssignment(units, word+1) {
-			return parts[:before]
+		if next == '.' && end+1 < len(units) && (r.letterWidth(units, end+1) != 0 || digitSet.has(units[end+1]) || units[end+1] == '_') {
+			break
 		}
-		at = word + 1
+		keyLimit := min(len(units), end+mnemonicKeyLookahead)
+		if r.followedByAssignment(units, end) || (next != 0 && strings.ContainsRune(`.-[]"'`, rune(next)) && mnemonicKeyTail.MatchString(t.mapped[t.byteAt(end):t.byteAt(keyLimit)])) || ((prior == '"' || prior == '\'') && r.quotedKey(units, at, prior)) {
+			break
+		}
+		parts = append(parts, span{at, end})
+		at = end
 	}
 	return parts
+}
+
+func mnemonicPunctuation(c uint16) bool { return c == '.' || c == '!' || c == '?' || c == '…' }
+
+func mnemonicStructure(c uint16) bool {
+	switch c {
+	case '"', '\'', backslash, '[', ']', '(', ')', '{', '}':
+		return true
+	}
+	return false
 }
 
 // ordinaryEnd scans the named-value fallback (e.g. a URL or a backup name).
@@ -296,7 +292,7 @@ func (r *mnemonicRule) ordinaryEnd(t *text, start, limit int) int {
 	atom:
 		for at < limit && !r.gap.has(units[at]) {
 			switch units[at] {
-			case ',', ';', '{', '}', '[', ']', '"', backslash:
+			case ',', ';', '{', '}', '[', ']', '(', ')', '"', backslash:
 				break atom
 			case '\'':
 				if !r.innerApostrophe(units, at) {
@@ -322,11 +318,7 @@ func mnemonicJSONNonString(raw string) bool {
 	if digitSet.has(uint16(raw[0])) || raw[0] == '{' || raw[0] == '-' {
 		return true
 	}
-	for _, literal := range []string{"true", "false", "null"} {
-		rest, ok := strings.CutPrefix(raw, literal)
-		if !ok {
-			continue
-		}
+	if rest, ok := strings.CutPrefix(raw, "null"); ok {
 		if rest == "" {
 			return true
 		}
@@ -349,12 +341,13 @@ func validBIP39Checksum(words []int) bool {
 	return int(digest[0]>>(8-checksum)) == words[len(words)-1]&((1<<checksum)-1)
 }
 
-func (r *mnemonicRule) scan(t *text, selected []hit, opts detectOpts) []span {
+func (r *mnemonicRule) scan(t *text, selected []hit, scanJSON func(*text) *jsonTextScan) []span {
 	units := t.units
 	var found, parts []span
 	lineEnd, queryEnd := -1, -1
 	nextSelected := 0
-	nextString := 0
+	var boundaries map[int]jsonBoundary
+	jsonChecked := false
 	for from := 0; ; {
 		loc := r.label.find(t, from)
 		if loc == nil {
@@ -364,6 +357,12 @@ func (r *mnemonicRule) scan(t *text, selected []hit, opts detectOpts) []span {
 		from = start
 		if r.blocksBefore.hasAt(units, loc[0]-1) {
 			continue
+		}
+		if !jsonChecked {
+			if json := t.wholeJSON(scanJSON); json != nil {
+				boundaries = json.boundaries
+			}
+			jsonChecked = true
 		}
 		if lineEnd < start {
 			lineEnd = start
@@ -392,12 +391,6 @@ func (r *mnemonicRule) scan(t *text, selected []hit, opts detectOpts) []span {
 			}
 			start = next
 		}
-		if start != valueStart && start < t.length() {
-			switch units[start] {
-			case ',', '}', ']', ';', '"', '\'':
-				continue
-			}
-		}
 		limit := lineEnd
 		if loc[0] > 0 && (units[loc[0]-1] == '?' || units[loc[0]-1] == '&') {
 			if queryEnd < start {
@@ -413,55 +406,52 @@ func (r *mnemonicRule) scan(t *text, selected []hit, opts detectOpts) []span {
 		}
 		assignment := runEnd(units, loc[3], r.gap, valueStart-loc[3])
 		jsonKey := units[loc[2]] == '"' && units[assignment] == ':' && units[assignment+1] != '='
-		for nextString < len(opts.jsonStrings) && opts.jsonStrings[nextString].end <= loc[0] {
-			nextString++
-		}
-		if nextString < len(opts.jsonStrings) && opts.jsonStrings[nextString].start <= loc[0] {
-			limit = min(limit, opts.jsonStrings[nextString].end)
-		} else if opts.jsonStrings == nil && loc[0] > 0 && units[loc[0]-1] == '"' &&
-			(loc[0] == 1 || units[loc[0]-2] != backslash) && !mnemonicQuote(units[loc[2]]) {
-			// A bare label at the start of a quoted item cannot use its closer as an opener.
-			limit, _ = r.initialQuoteEnd(units, loc[0], limit, '"')
-		}
-		if start >= limit {
-			continue
-		}
 		parts = parts[:0]
 		extraWords := 0
 		switch {
-		case loc[4] >= 0:
-			quote := units[loc[4]]
-			close, delimiter := r.initialQuoteEnd(units, start, limit, quote)
-			closed := delimiter < limit && units[delimiter] == quote
-			if isSeed || !closed {
-				parts = r.scanItems(t, start, close, parts, true, false)
-			}
-			if closed && ((isSeed && len(parts) > 0) || (!isSeed && runEnd(units, start, r.gap, close-start) < close)) {
-				if isSeed {
-					extraWords = len(parts) - 1
-				}
-				parts = append(parts[:0], span{start, close})
-				if !opts.keyedOnly && !(jsonKey && quote == '"') {
-					parts = r.scanItems(t, delimiter+1, limit, parts, false, false)
-				}
-			} else if !isSeed && !closed && len(parts) == 0 {
-				if end := r.ordinaryEnd(t, start, close); end > start {
-					parts = append(parts, span{start, end})
-				}
-			}
-		case jsonKey && mnemonicJSONNonString(t.mapped[t.byteAt(start):]):
+		case boundaries[start] == jsonBoolean || (loc[4] < 0 && jsonKey && mnemonicJSONNonString(t.mapped[t.byteAt(start):])):
 			continue
-		default:
-			if !isSeed && !r.listGap.has(units[start]) && !r.isBip39Word(units[start:r.wordEnd(units, start, limit)]) {
-				if end := r.ordinaryEnd(t, start, limit); end > start {
-					parts = append(parts, span{start, end})
-					start = end
+		case loc[4] >= 0 && boundaries[valueStart-1] != jsonStringClose:
+			quote := units[loc[4]]
+			close := r.initialQuoteEnd(units, start, limit, quote)
+			end := close
+			closed := close < len(units) && units[close] == quote
+			if !closed {
+				end = r.ordinaryEnd(t, start, close)
+			}
+			trimmed := end
+			for trimmed > start && units[trimmed-1] == backslash {
+				trimmed--
+			}
+			if isSeed {
+				parts = r.scanWords(t, start, trimmed, parts, boundaries)
+				extraWords = max(0, len(parts)-1)
+				if len(parts) == 0 {
+					trimmed = start
+				}
+				parts = parts[:0]
+			}
+			if runEnd(units, start, r.gap, trimmed-start) < trimmed {
+				parts = append(parts, span{start, trimmed})
+			}
+			start = end
+			if closed {
+				start = close + 1
+			}
+		case loc[4] < 0 && !isSeed && !mnemonicStructure(units[start]) && r.plainEnd(units, start, limit) == start:
+			end := r.ordinaryEnd(t, start, limit)
+			if r.isBip39Word(units[start:r.wordEnd(units, start, limit)]) {
+				for end > start && (r.gap.has(units[end-1]) || mnemonicPunctuation(units[end-1])) {
+					end--
 				}
 			}
-			if !opts.keyedOnly || len(parts) == 0 {
-				parts = r.scanItems(t, start, limit, parts, false, opts.keyedOnly)
+			if end > start {
+				parts = append(parts, span{start, end})
+				start = end
 			}
 		}
+		parts = r.scanWords(t, start, limit, parts, boundaries)
+
 		if len(parts) != 0 && (!isSeed || len(parts)+extraWords >= seedPrefixWords) {
 			joined := parts[0]
 			for _, next := range parts[1:] {

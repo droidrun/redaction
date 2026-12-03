@@ -180,21 +180,13 @@ func (e *engine) scan(units []uint16, mode scanMode, rec *recorder) []uint16 {
 	t := newText(units)
 	opts := mode.detect()
 	capHit := mode.tier == TierFull && mode.strict && len(units) > e.spec.algorithms.Full.ScanCap
-	var escapes []span
-	if mode.preserveJSON && !capHit && validJSONText([]byte(t.mapped)) {
-		opts.jsonStrings, escapes = jsonStringSpans(units)
-	}
-	var hits, full []hit
+	var hits []hit
 	if mode.tier == TierFull {
 		var finished bool
 		hits, finished = e.tryDetect(func() []hit {
-			if t.length() >= e.scanFloor(opts) {
-				full = e.detectFullWindows(t)
-			}
-			return e.detect(t, opts, full...)
+			return e.detectFull(t, opts)
 		})
 		if !finished && !mode.strict {
-			full = nil
 			hits, finished = e.tryDetect(func() []hit { return e.detect(t, opts) })
 		}
 		if !finished {
@@ -211,29 +203,19 @@ func (e *engine) scan(units []uint16, mode scanMode, rec *recorder) []uint16 {
 	if len(hits) == 0 {
 		return units
 	}
-	out := e.splice(units, hits)
-	checkJSON := opts.jsonStrings != nil
-	for _, h := range hits {
-		if h.id == e.spec.algorithms.RuleIDs.SizeLimit {
-			checkJSON = false
-			break
-		}
-	}
-	if checkJSON && !validJSONText([]byte(unitsToString(out))) {
-		opts.keyedOnly = true
-		hits = e.detect(t, opts, full...)
-		if len(hits) == 1 && hits[0].start == 0 && hits[0].end == len(units) {
+	if mode.preserveJSON && !capHit {
+		if json := t.wholeJSON(e.scanJSON); json != nil {
+			out, safe := e.spliceJSONText(units, hits, json)
+			if !safe {
+				return decodeUTF8(string(appendString(nil, e.errorText(rec))))
+			}
 			rec.addHits(hits)
-			return decodeUTF8(string(appendString(nil, e.placeholders.readUnits(hits[0].id))))
-		}
-		var safe bool
-		out, safe = e.spliceJSONStrings(units, hits, opts.jsonStrings, escapes)
-		if !safe {
-			return decodeUTF8(string(appendString(nil, e.errorText(rec))))
+			return out
 		}
 	}
+
 	rec.addHits(hits)
-	return out
+	return e.splice(units, hits)
 }
 
 func unitsToString(units []uint16) string {

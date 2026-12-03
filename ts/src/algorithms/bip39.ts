@@ -4,7 +4,7 @@ import { ALGORITHMS_SPEC } from '../spec.js';
 const WORDS = new Map(ALGORITHMS_SPEC.mnemonic.words.map((word, index) => [word, index]));
 const PREFIX_WORD = /[A-Za-z]{3,8}(?![A-Za-z0-9_])/y;
 export const isMnemonicListGap = charTest('{{MNEMONIC_LIST_GAP}}');
-const isSpace = (unit: string): boolean => unit === ' ' || unit === '\t';
+const isSpace = (unit: string): boolean => ' \t\r\n\u2028\u2029'.includes(unit);
 export const SEED_PREFIX_WORDS = 3;
 
 export function bip39Word(word: string): number | undefined {
@@ -18,7 +18,7 @@ export function beginsWithBip39Words(value: string): boolean {
         PREFIX_WORD.lastIndex = at;
         const match = PREFIX_WORD.exec(value);
         if (match === null || bip39Word(match[0]) === undefined) return false;
-        if (count + 1 < SEED_PREFIX_WORDS) at = runEnd(value, PREFIX_WORD.lastIndex, isMnemonicListGap);
+        if (count + 1 < SEED_PREFIX_WORDS) at = runEnd(value, PREFIX_WORD.lastIndex, (unit) => isMnemonicListGap(unit) || '\r\n\u2028\u2029'.includes(unit));
     }
     return true;
 }

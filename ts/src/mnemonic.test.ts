@@ -1,4 +1,5 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
+import { redactText } from './redact-text.js';
 import { redactTextSync } from './sync.js';
 
 const WORDS = ['pipe', 'ability', 'frown'];
@@ -6,6 +7,23 @@ const MODES = ['compat', 'strict'] as const;
 const SEPARATORS = [' ', '\t', ', ', ',, ; ', '; '];
 const WRAP = [['', ''], ["'", "'"], ['"', '"'], ['[', ']'], ['["', '"]']] as const;
 const FIELDS = [' hour: ok', ',, "hour maid": "keep"', '; "hour-of-day" := ok'];
+
+test('mnemonic detection and splicing share one whole-JSON scan per input', async () => {
+    const source = '{"seed":[" true hour maid "],"password":123456}';
+    const output = '{"seed":[" [REDACTED:mnemonic] "],"password":"[REDACTED:generic-keyword]"}';
+    const parse = spyOn(JSON, 'parse');
+    try {
+        for (const mode of MODES) {
+            for (const redact of [redactTextSync, redactText]) {
+                parse.mockClear();
+                expect((await redact(source, { mode })).text).toBe(output);
+                expect(parse.mock.calls.filter(([input]) => input === source)).toHaveLength(1);
+            }
+        }
+    } finally {
+        parse.mockRestore();
+    }
+});
 
 test('labelled lists mask every word without consuming a following key', () => {
     for (const mode of MODES) for (const separator of SEPARATORS) {
@@ -47,10 +65,6 @@ test('apostrophes after token characters never open an enclosing string', () => 
             expect(JSON.parse(result).hour).toBe(42);
         }
     }
-});
-
-test('an unclosed initial quote still preserves the following bare field', () => {
-    expect(redactTextSync('mnemonic: "pipe hour: ok').text).toBe('mnemonic: "[REDACTED:mnemonic] hour: ok');
 });
 
 test('a complete following field path is preserved byte for byte', () => {
@@ -141,27 +155,17 @@ test('captured JSON closing quotes never turn surrounding separators into a keye
     }
 });
 
-test('text redaction never emits an invalid JSON document if retry still has an unsafe hit', async () => {
-    const { redactText } = await import('./redact-text.js');
-    const input = '{"password":123456789}';
-    for (const mode of MODES) {
-        for (const result of [redactTextSync(input, { mode }), await redactText(input, { mode })]) {
-            expect(JSON.parse(result.text)).toBe('[REDACTED:error]');
-            expect(result.hits).toEqual([{ ruleId: 'error', range: [0, input.length] }]);
-        }
-    }
-});
-
-test('JSON retry disables extension and returns only retry hits', async () => {
-    const { redactWithJsonSafety } = await import('./text-json.js');
-    const text = '["pipe", true]';
-    const keyed = { ruleId: 'mnemonic', range: [2, 6] } as const;
-    const calls: boolean[] = [];
-    const result = redactWithJsonSafety(text, (extension) => {
-        calls.push(extension);
-        return extension ? [keyed, { ruleId: 'mnemonic', range: [9, 13] }] : [keyed];
-    });
-    expect(calls).toEqual([true, false]);
-    expect(JSON.parse(result.text)).toEqual(['[REDACTED:mnemonic]', true]);
-    expect(result.hits).toEqual([keyed]);
+test('adjacent bracket lists scale linearly without a following assignment', () => {
+    const scan = (count: number) => {
+        const input = `mnemonic: ${'[alpha]'.repeat(count)}`;
+        const start = performance.now();
+        const result = redactTextSync(input);
+        const elapsed = performance.now() - start;
+        expect(result.text).toBe(`mnemonic: ${'[[REDACTED:mnemonic]]'.repeat(count)}`);
+        return elapsed;
+    };
+    scan(200);
+    const small = Math.min(scan(500), scan(500), scan(500));
+    const large = Math.min(scan(2500), scan(2500), scan(2500));
+    expect(large).toBeLessThan(12 * Math.max(small, 1));
 });

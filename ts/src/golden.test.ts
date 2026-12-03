@@ -10,7 +10,7 @@
  *  - the AWS secret access key, which the full tier now reports over the whole secret (SPEC 4.17, decided 2026-11-18);
  *  - 24 cases whose object key is itself a full-tier secret: the async path scans keys with the full rules and the
  *    key is now its placeholder (SPEC 9.4); 5 more differ only in the hit id of such a key;
- *  - nine escaped-cookie cases now fail closed with valid JSON (SPEC 9.1);
+ *  - fifteen escaped-cookie cases now fail closed with valid JSON (SPEC 9.1);
  *  - 120 key-collision cases (both tiers): keys that redact to one key keep every value, the later ones are
  *    numbered `#2`, `#3` (SPEC 8); the recorded output lost values.
  */
@@ -140,7 +140,7 @@ function expectCollisionCase(
     }
 }
 
-const JSON_ESCAPE_CASES = [7, 15, 23, 59, 67, 75, 111, 119, 127].map((n) => `cookie-escape-${n}`);
+const JSON_ESCAPE_CASES = [3, 7, 11, 15, 23, 55, 59, 63, 67, 75, 107, 111, 115, 119, 127].map((n) => `cookie-escape-${n}`);
 
 test('every corpus case gives the recorded result, except for the documented changes', async () => {
     const differing: string[] = [];

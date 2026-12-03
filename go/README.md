@@ -149,8 +149,9 @@ in both modes, including `Compat` without `PII`.
 ## Limits
 
 - Seed phrases split over lines, numbered, or separated by hyphens or nonbreaking spaces may be missed or only partly masked.
-- Compound keys such as `[hour][maid]: ok` or `"hour"[maid]=ok` after a labelled seed list may have a component masked.
-- A mnemonic label inside a JSON string whose value ends with a space, followed by a bare JSON literal and a string starting with a separator (`["before mnemonic: pipe ", true, ", "]`), can produce invalid JSON. No seed word leaks.
+- In text that is not whole JSON, a following quoted key starting with a BIP39 word may lose that word if its
+  assignment delimiter (`:` or `=`) falls outside the 256-UTF-16-unit lookahead, including any space
+  after the closing quote. Following keys in valid whole JSON are protected.
 - Escaped JSON labels such as `\"mnemonic\"` are not recognized as keyed labels in raw text. Parse or decode the payload first.
 - Cards and IBANs grouped with nonbreaking spaces, dots or newlines may be missed. `payment for order 4111111111111111`
   stays visible because `order` suppresses the card rule.

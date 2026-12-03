@@ -32,7 +32,8 @@ import { buildReadPlaceholder } from './placeholder.js';
 import { ALGORITHMS_SPEC } from './spec.js';
 import { runStrictSync, strictLimits, strictWalk, type LeafResult } from './strict.js';
 import { detectSyncHits, type DetectOpts } from './sync-rules.js';
-import { redactWithJsonSafety } from './text-json.js';
+import { spliceText } from './text-json.js';
+import { jsonScanFor } from './json-tokens.js';
 
 const { sync: SYNC_LIMITS, ruleIds: RULE_IDS } = ALGORITHMS_SPEC;
 const SIZE_LIMIT = RULE_IDS.sizeLimit;
@@ -68,7 +69,8 @@ function scanText(text: string, maxChars: number, detect: DetectOpts): { text: s
         const hit: Hit = { ruleId: SIZE_LIMIT, range: [0, text.length] };
         return { text: buildReadPlaceholder(SIZE_LIMIT), hits: [hit] };
     }
-    return redactWithJsonSafety(text, (extension, strings) => detectSyncHits(text, detect, [], extension, strings));
+    const scanJson = jsonScanFor(text);
+    return spliceText(text, detectSyncHits(text, detect, [], scanJson), scanJson);
 }
 
 /** Redact a string with the sync rules. Never throws (a non-string is turned
@@ -194,7 +196,7 @@ function walk(value: unknown, depth: number, verdict: KeyVerdict, state: Walk): 
 /** The strict leaf scan: the sync rules, and a placeholder for the whole leaf when they fail. */
 function strictLeaf(text: string, detect: DetectOpts): LeafResult {
     try {
-        return redactWithJsonSafety(text, (extension, strings) => detectSyncHits(text, detect, [], extension, strings));
+        return scanText(text, Infinity, detect);
     } catch {
         return { text: buildReadPlaceholder(FAILED), hits: [{ ruleId: FAILED, range: [0, 0] }] };
     }

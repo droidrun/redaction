@@ -1,7 +1,8 @@
+import { jsonScanFor, type JsonScan } from '../json-tokens.js';
 import { placeholderEndAt } from '../placeholder.js';
 import { charTest, compile, foldLower, runEnd, type Range } from '../portable.js';
 import { ALGORITHMS_SPEC, type Rule } from '../spec.js';
-import { bip39Word, isMnemonicListGap, SEED_PREFIX_WORDS, validBip39Checksum } from './bip39.js';
+import { bip39Word, SEED_PREFIX_WORDS, validBip39Checksum } from './bip39.js';
 import { isLetter, passesLetterGuard } from './letters.js';
 
 type MnemonicRule = Rule & { label: string; pattern: string; lineEnd: string; gapClass: string; ignoreBeforeClass: string };
@@ -35,72 +36,50 @@ function wordEnd(text: string, start: number, limit: number): number {
     return at;
 }
 
-/** Find the initial value's closer, or a hard stop, preserving any preceding backslashes. */
-function initialQuoteEnd(text: string, start: number, limit: number, quote: string): number {
-    let slash = start;
-    for (let at = start; at < limit; at++) {
-        const c = text[at];
-        if ((at - slash) % 2 === 0 && ((c === quote && !innerApostrophe(text, at)) || c === '"')) return slash;
-        if (c !== '\\') slash = at + 1;
-    }
-    return limit;
-}
-
 function followedByAssignment(text: string, end: number): boolean {
-    const op = runEnd(text, end, (c) => ` \t\r\n\u2028\u2029"'].!?`.includes(c));
+    const op = runEnd(text, end, (c) => ` \t\r\n\u2028\u2029"'\\].!?`.includes(c));
     return text[op] === ':' || text[op] === '=';
 }
 
-function cleanWordEnd(text: string, end: number, limit: number): boolean {
-    // Sentence punctuation terminates a word, but cannot introduce a key suffix such as `.1` or `-:`.
-    const next = runEnd(text, end, (c) => '.!?)…'.includes(c), limit - end);
-    const unit = text[next];
-    if (unit === '\\' && isQuote(text[runEnd(text, next, (c) => c === '\\', limit - next)])) return true;
-    return next === limit || unit === ']' || unit === '}' || isQuote(unit) || plainEnd(text, next, limit) > next;
-}
+const WRAPPERS = `"'\\[](){}`;
+const KEY_TAIL = /(?:[-.][\p{L}0-9_-]+|\."[^"\r\n]*"|["'\]]?\[(?:[^\[\]\r\n]|\[[^\]\r\n]*\])*\])*[ \t\r\n\u2028\u2029"'\\\].!?]*[:=]/uy;
+const QUOTED_KEY = {
+    '"': /(?:[^"\\\r\n\u2028\u2029]|\\(?:"(?![ \t]*[,;])|[^"\r\n]))*?\\*"[ \t\r\n\u2028\u2029]*[:=]/y,
+    "'": /(?:[^'"\\\r\n\u2028\u2029]|\\(?:'(?![ \t]*[,;])|[^'"\r\n]))*?\\*'[ \t\r\n\u2028\u2029]*[:=]/y,
+};
+// Whole JSON keys are exact. Heuristic raw-text lookahead has a fixed window per candidate.
+const KEY_LOOKAHEAD = 256;
+type JsonBoundaries = { keyStarts: Set<number>; stringEnds: Set<number>; booleanStarts: Set<number> };
 
-/** Append only complete BIP39 items. A rejected quoted item contributes no words. */
-function scanItems(text: string, start: number, limit: number, parts: Range[],
-    insideQuote: boolean, atLabel: (at: number) => boolean, bareOnly = false): void {
+/** A keyed atom may contain nonwords, but extension words must terminate at a gap or punctuation. */
+function scanWords(text: string, start: number, limit: number, parts: Range[], atLabel: (at: number) => boolean,
+    json: JsonBoundaries | null): void {
     let at = start;
     while (at < limit) {
-        const gap = at;
-        at = plainEnd(text, at, limit);
-        if (at === limit) break;
-        const quote = text[at];
-        if (bareOnly && (isQuote(quote) || quote === '[' || quote === ']')) break;
-        if (quote === '[' || quote === ']') { at++; continue; }
-        if (!isQuote(quote)) {
-            const end = wordEnd(text, at, limit);
-            const word = text.slice(at, end);
-            const prior = text[gap - 1];
-            if (bip39Word(word) === undefined || (!insideQuote && (word === 'true' || word === 'false')
-                    && (prior === '"' || prior === '[' || prior === ']'))
-                || !cleanWordEnd(text, end, limit) || followedByAssignment(text, end) || atLabel(at)) break;
-            parts.push([at, end]);
-            at = end;
-            continue;
+        let prior = text[at - 1];
+        let plain = plainEnd(text, at, limit);
+        while (plain < limit && WRAPPERS.includes(text[plain]!)) {
+            if (json?.keyStarts.has(plain)) return;
+            prior = text[plain];
+            plain = plainEnd(text, plain + 1, limit);
         }
-        if (at === gap && !(at === start && parts.length === 0) && text[at - 1] !== '[') {
-            if (quote === '"') break;
-            at++;
-            continue;
-        }
-        const before = parts.length;
-        let word = plainEnd(text, at + 1, limit);
-        while (word < limit && text[word] !== quote) {
-            const end = wordEnd(text, word, limit);
-            if (bip39Word(text.slice(word, end)) === undefined) break;
-            parts.push([word, end]);
-            word = plainEnd(text, end, limit);
-        }
-        // A quote followed immediately by word content is an opener, not this item's closer.
-        if (parts.length === before || word === limit || text[word] !== quote || isLetterAt(text, word + 1)
-            || /[0-9_]/.test(text[word + 1] ?? '') || followedByAssignment(text, word + 1)) {
-            parts.length = before;
-            break;
-        }
-        at = word + 1;
+        at = plain;
+        if (at >= limit || json?.booleanStarts.has(at) || placeholderEndAt(text, at) !== -1
+            || text.startsWith('REDACTED:', at) || atLabel(at)) break;
+        const end = wordEnd(text, at, limit);
+        const word = text.slice(at, end);
+        if (bip39Word(word) === undefined) break;
+        const next = text[end];
+        if (end < limit && plainEnd(text, end, limit) === end && !WRAPPERS.includes(next!) && !'.!?…'.includes(next!)) break;
+        if (next === '.' && /[\p{L}0-9_]/u.test(text[end + 1] ?? '')) break;
+        KEY_TAIL.lastIndex = 0;
+        const key = isQuote(prior) ? QUOTED_KEY[prior] : undefined;
+        if (key) key.lastIndex = 0;
+        if (followedByAssignment(text, end) || (next !== undefined && `.-[]"'`.includes(next)
+            && KEY_TAIL.test(text.slice(end, end + KEY_LOOKAHEAD)))
+            || key?.test(text.slice(at, at + KEY_LOOKAHEAD))) break;
+        parts.push([at, end]);
+        at = end;
     }
 }
 
@@ -113,7 +92,7 @@ function ordinaryEnd(text: string, start: number, limit: number, atLabel: (at: n
         if (from !== start && atLabel(from)) break;
         while (at < limit) {
             const c = text[at]!;
-            if (isSpace(c) || ',;{}[]"\\'.includes(c) || (c === "'" && !innerApostrophe(text, at))) break;
+            if (isSpace(c) || ',;{}[]()"\\'.includes(c) || (c === "'" && !innerApostrophe(text, at))) break;
             if (from !== start && ':='.includes(c)) break;
             at++;
         }
@@ -132,7 +111,7 @@ export function prepareMnemonic(rule: MnemonicRule) {
     const isGap = charTest(rule.gapClass);
     const blocksBefore = charTest(rule.ignoreBeforeClass);
 
-    return (text: string, selected: readonly Readonly<Range>[], extension: boolean, strings?: readonly Range[]): Range[] => {
+    return (text: string, selected: readonly Readonly<Range>[], scanJson?: JsonScan): Range[] => {
         const ranges: Range[] = [];
         const atLabel = (at: number): boolean => {
             nextLabel.lastIndex = at;
@@ -141,11 +120,25 @@ export function prepareMnemonic(rule: MnemonicRule) {
         let lineEnd = -1;
         let queryEnd = -1;
         let nextSelected = 0;
-        let nextString = 0;
+        let json: JsonBoundaries | null | undefined;
         let match: RegExpExecArray | null;
         label.lastIndex = 0;
         while ((match = label.exec(text)) !== null) {
             if (match.index > 0 && blocksBefore(text[match.index - 1] as string)) continue;
+            if (json === undefined) {
+                json = null;
+                const tokens = (scanJson ?? jsonScanFor(text))()?.tokens;
+                if (tokens) {
+                    json = { keyStarts: new Set(), stringEnds: new Set(), booleanStarts: new Set() };
+                    for (const token of tokens) {
+                        if (token.kind === 'boolean') json.booleanStarts.add(token.start);
+                        if (token.kind !== 'string') continue;
+                        const after = runEnd(text, token.end, (c) => ' \t\r\n'.includes(c));
+                        if (text[after] === ':') json.keyStarts.add(token.start);
+                        json.stringEnds.add(token.end - 1);
+                    }
+                }
+            }
             let start = label.lastIndex;
             if (lineEnd < start) {
                 newline.lastIndex = start;
@@ -163,7 +156,6 @@ export function prepareMnemonic(rule: MnemonicRule) {
                 if (next === -1 || next > lineEnd) break;
                 start = next;
             }
-            if (start !== valueStart && `,}];"'`.includes(text[start] ?? '}')) continue;
             const before = text[match.index - 1];
             const query = before === '?' || before === '&';
             const quote = match[2];
@@ -177,44 +169,40 @@ export function prepareMnemonic(rule: MnemonicRule) {
             }
             const afterLabel = match[0].slice(match[1]!.length).trimStart();
             const jsonKey = match[1]!.startsWith('"') && afterLabel[0] === ':' && afterLabel[1] !== '=';
-            while (strings?.[nextString] && strings[nextString]![1] <= match.index) nextString++;
-            const enclosing = strings?.[nextString];
-            if (enclosing && enclosing[0] <= match.index) {
-                limit = Math.min(limit, enclosing[1]);
-                if (start >= limit) continue;
-            } else if (!strings && before === '"' && text[match.index - 2] !== '\\' && !isQuote(match[1]![0])) {
-                // The local bound for text that is not a complete JSON document.
-                limit = initialQuoteEnd(text, match.index, limit, '"');
-                if (start >= limit) continue;
-            }
             const parts: Range[] = [];
             let extraWords = 0;
-            if (quote !== undefined) {
-                const close = initialQuoteEnd(text, start, limit, quote);
-                const delimiter = runEnd(text, close, (c) => c === '\\', limit - close);
-                const closed = delimiter < limit && text[delimiter] === quote;
-                if (seed || !closed) scanItems(text, start, close, parts, true, atLabel);
-                if (closed && (seed ? parts.length > 0 : runEnd(text, start, isSpace, close - start) < close)) {
-                    if (seed) extraWords = parts.length - 1;
+            if (start >= limit || json?.booleanStarts.has(start) || (jsonKey && quote === undefined
+                && /^(?:[0-9{\-]|null(?=[ \t\r\n,}\]]|$))/.test(text.slice(start, start + 6)))) continue;
+            if (quote !== undefined && !json?.stringEnds.has(valueStart - 1)) {
+                // Only the first value uses the keyed quote form. Later quotes are gaps.
+                let close = start;
+                while (close < limit) {
+                    const c = text[close];
+                    if (c === '\\') { close = Math.min(close + 2, limit); continue; }
+                    if (c === '"' || (c === quote && !innerApostrophe(text, close))) break;
+                    close++;
+                }
+                const end = text[close] === quote ? close : ordinaryEnd(text, start, close, atLabel);
+                let trimmed = end;
+                while (trimmed > start && text[trimmed - 1] === '\\') trimmed--;
+                if (seed) {
+                    scanWords(text, start, trimmed, parts, atLabel, json);
+                    extraWords = Math.max(0, parts.length - 1);
+                    if (!parts.length) trimmed = start;
                     parts.length = 0;
-                    parts.push([start, close]);
-                    if (extension && !(jsonKey && quote === '"')) scanItems(text, delimiter + 1, limit, parts, false, atLabel);
-                } else {
-                    // Without a confirmed closing quote, do not replace across the rest of the line.
-                    if (!seed && !closed && parts.length === 0) {
-                        const end = ordinaryEnd(text, start, close, atLabel);
-                        if (end > start) parts.push([start, end]);
-                    }
                 }
-            } else {
-                if (jsonKey && /^(?:[0-9{\-]|(?:true|false|null)(?=[ \t\r\n,}\]]|$))/.test(text.slice(start, start + 6))) continue;
+                if (runEnd(text, start, isSpace, trimmed - start) < trimmed) parts.push([start, trimmed]);
+                if (text[close] === quote) start = close + 1;
+                else start = end;
+            } else if (quote === undefined && !seed && !WRAPPERS.includes(text[start]!) && plainEnd(text, start, limit) === start) {
+                let end = ordinaryEnd(text, start, limit, atLabel);
                 const first = wordEnd(text, start, limit);
-                if (!seed && !isMnemonicListGap(text[start] ?? '') && bip39Word(text.slice(start, first)) === undefined) {
-                    const end = ordinaryEnd(text, start, limit, atLabel);
-                    if (end > start) parts.push([start, end]);
+                if (bip39Word(text.slice(start, first)) !== undefined) {
+                    while (end > start && ' \t.!?…'.includes(text[end - 1]!)) end--;
                 }
-                if (extension || !parts.length) scanItems(text, parts.at(-1)?.[1] ?? start, limit, parts, false, atLabel, !extension);
+                if (end > start) { parts.push([start, end]); start = end; }
             }
+            scanWords(text, start, limit, parts, atLabel, json);
             if (parts.length + extraWords >= (seed ? SEED_PREFIX_WORDS : 1)) {
                 let [from, to] = parts[0]!;
                 for (let i = 1; i < parts.length; i++) {

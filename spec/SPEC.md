@@ -746,8 +746,9 @@ The additional entries use `numericEdges: code` (5.9) and the literal bounded co
 
 - `Your code:` (the colon is required for 4–5 digits), or `code` after a listed brand, with optional `Your`.
   The brand entry uses the existing join. Spanish `código de verificación` accepts `es` in its join.
-- Bare `Code:` may precede 4–8 uppercase ASCII letters/digits, with at least two of each. Exact values `ERR42`
-  and `ARM64` stay visible. The preceding labels `error`, `exception` and `fehler` also suppress this rule, even
+- Bare `Code:` may precede 4–8 uppercase ASCII letters/digits, with at least two of each. Letter prefixes
+  followed only by digits, such as `ERR42` or `ARM64`, stay visible. The preceding labels `error`, `exception`
+  and `fehler` also suppress this rule, even
   when separated from `Code:` by a colon (`ignoreAfterLabels`, 4.1). The prior-word denylist
   excludes error/status, postal/area, order/invoice, promo/version/model labels, and weak prose contexts such as
   `see code` and `source code`. The promo/version/model exclusions also apply to bare numeric codes, not explicit OTP labels.
@@ -812,59 +813,35 @@ current value start and end on the same line. After skipping, reject immediately
 end of text. Other rules still win overlapping hits as in section 7. Spaces before the first masked word
 are not included, even when they separate it from a selected range.
 
-Scan forward without tracking any enclosure before the label. Plain separators are space, tab,
-comma, semicolon and the literal two-unit escapes `\t`, `\n`, `\r`. A word is a maximal run of pinned
-Unicode letters, including an ASCII apostrophe only between letters. Look up whole words in
-`mnemonic.words` after the spec case fold.
+Plain separators are space, tab, comma, semicolon and the literal escapes `\t`, `\n`, `\r`.
+A word is a maximal run of pinned Unicode letters, with ASCII apostrophes only between letters.
+Look up whole words in `mnemonic.words` after spec case fold.
 
-1. **Value guards.** A double-quoted label and literal `:` (not `:=`) is JSON-shaped. Without a
-   captured opening quote, do not scan such a value starting with an ASCII digit, `-`, `{`, or
-   `true`, `false` or `null` followed by horizontal space, CR/LF, comma, `]`, `}`, or input end.
-2. **First keyed value.** If the label captures a quote, find its unescaped same-style close
-   before the line/query limit, preserving the backslash run before the close. A word-internal
-   apostrophe is not a closer, and an unescaped double quote stops a single-quote search. Mask
-   the entire nonblank content of the confirmed first quote, including non-BIP39 text. For `seed`,
-   inspect the content with steps 3–4 to count accepted words; require at least one inside before
-   extending past this quote. For validated whole JSON text (§9.1), if the label starts in the
-   content of a double-quoted string, bound the value and extension at the earlier of that string’s
-   unescaped closing quote and the line/query limit. If the captured quote was the string closer,
-   or the value start is at or beyond this bound, mask nothing. Outside validated JSON, a bare
-   label immediately after a double quote not preceded by backslash keeps the same local bound.
-   Extend after a confirmed keyed close except for a JSON-shaped double-quoted scalar, which ends
-   there. If no close is
-   confirmed, scan inside the bounded content as items instead; a named non-`seed` label with no
-   accepted words can still use the ordinary bare keyed match there. For an unwrapped named
-   non-`seed` value that starts with neither a list gap (space/tab/comma/semicolon/quote/bracket)
-   nor a BIP39 word, take its ordinary keyed match before extending. The ordinary match consumes
-   horizontal-space-separated atoms up to `, ; { } [ ] " \` or a non-word apostrophe. The first
-   atom may include `:` or `=` (e.g. a URL); subsequent atoms stop before a recognized mnemonic
-   assignment, before an attached `[`, or if followed by assignment as in step 4.
-3. **Items.** Skip plain separators and square brackets. Accept a bare BIP39 word or a quoted item
-   containing one or more BIP39 words and only plain separators besides those words. A quoted item
-   must close on the line and is accepted or rejected as a whole. A quote directly after the previous
-   item’s content or directly after a letter or digit is a closer, never an opener. A quote after a
-   plain separator, `[` or the start of a value with no accepted parts can open an item. At any other quote, skip a single quote or stop at a double quote. Stop
-   at the first invalid item, unsupported char, or line/query limit. In text, stop before a bare
-   lowercase `true` or `false` only if the nearest preceding non-plain-separator character is `"`
-   or `[` or `]`. This check never applies inside a quoted item. A proposed closing quote of an
-   extension item immediately followed by a Unicode letter, ASCII digit or underscore is not a
-   closer; reject that item. This veto does not apply to a confirmed first keyed quote.
-4. **Boundaries.** A bare BIP39 word must end at the limit, plain separator, `]`, `}`, or a quote
-   (also allow backslashes directly before a quote). Accept terminal `. ! ? ) …` before such a
-   boundary, but do not mask those punctuation units. Stop at other attached continuations, e.g.
-   `hour-: ok`, `hour.1=ok`, or `address[city]=Paris`. After a bare word or complete quoted item,
-   skip only space, tab, CR/LF/U+2028/U+2029, `"`, `'`, `]`, `.`, `!`, `?`. If the next unit is
-   `:` or `=`, stop before the item (`hour. : ok` stays intact). Never skip `,` or `_`. Lookahead
-   alone can cross a line break; the masked range cannot. The same check applies to subsequent
-   ordinary keyed atoms. Stop also at a recognized mnemonic assignment starting at a bare candidate.
-5. **Output.** Bare `seed` requires at least three accepted words total, including all accepted
-   words in a first keyed quote and every extension item. Mask accepted words and any whole keyed
-   value. Merge neighbouring ranges only across plain separators, never across quotes or brackets.
-   Resume at the last masked part's end, or at the end of the label match if no hit. Cache line/query
-   bounds and mask the ordered selected/keyed ranges in one pass before the unlabelled scan. For the
-   §9.1 retry, do not extend outside a confirmed first quote or beyond an ordinary keyed match. For
-   unwrapped BIP39 values, consider only the starting run of bare BIP39 words and plain separators,
-   not independently bracketed or quoted items. Leave the unlabelled scan on.
+1. **Keyed value.** Mask the whole first ordinary value, even if it begins with a BIP39 word.
+   Stop before structural gaps (`" ' \ [ ] ( ) { }`), comma, semicolon, a following assignment,
+   or the line/query limit. The first bare atom can contain `:` or `=` (for example a URL).
+   Preserve terminal punctuation after a bare BIP39 phrase. For a confirmed initial keyed
+   quote, mask all nonblank content without the delimiters or trailing backslash run. If that
+   value is empty, emit no keyed hit but still run the extension from there. In validated JSON,
+   a captured closing quote is not a value opener. Keep bare numeric, object, boolean and
+   null values of JSON-shaped mnemonic keys. Exact `seed` still requires three accepted
+   BIP39 words total, counting words in the first quoted value and in the extension.
+2. **Extension.** From the end of the first value, or from the value start for a wrapped list,
+   skip plain separators and `" ' \ [ ] ( ) { }`. Accept BIP39 words one at a time; stop at
+   the first nonword, unsupported continuation, placeholder, following key, or line/query limit.
+   Do not pair quotes or roll back words. Stop at lowercase `true`/`false` only if the whole
+   input is valid JSON and the shared JSON token scanner (§9.1) identifies the word as a bare
+   boolean literal. In JSON strings or non-JSON text, test these words for BIP39 membership
+   like any other word.
+3. **Following keys win.** After a word, skip only space, tab, CR/LF/U+2028/U+2029, `"`, `'`, `\`,
+   `]`, `.`, `!`, `?`; stop before the word if `:` or `=` follows. Do not skip field-separating
+   commas. In validated JSON, recognize following keys structurally: the complete string token
+   followed by JSON whitespace and `:` is a key, including escaped quotes and literal U+2028.
+   In raw text, stop before a recognized attached compound key or quoted key followed by an
+   assignment. Bound heuristic lookahead or cache inspected suffixes so total work is linear.
+4. **Output.** Merge adjacent accepted ranges only across plain separators. Preserve every
+   structural gap. Resume at the last masked range or at the end of the label match if no hit.
+   Cache line/query bounds and blank selected/keyed ranges before detecting unlabelled runs.
 
 The strict generic `key-pairs` entry leaves these exact mnemonic labels to this rule.
 
@@ -881,8 +858,8 @@ windows, from the first token start to the last token end, without surrounding p
 at most five bounded windows per word, so the scan is linear. Keep keyed hits first on equal starts and otherwise
 use the usual merge (section 7). The unconditional labels use the ordinary parsed JSON key verdict (section 6),
 which propagates into array items. The exact ASCII-case-insensitive `seed` key gets a string-only verdict when
-its string value starts with at least three complete BIP39 tokens, after optional ASCII space or tab and with
-`MNEMONIC_LIST_GAP` between tokens. Do not apply quote or bracket handling to parsed strings for this predicate.
+its string value starts with at least three complete BIP39 tokens, after optional space, tab or line ends and
+with `MNEMONIC_LIST_GAP` or line ends between tokens. Quotes and brackets are gaps, not paired items.
 
 ## 5. Shared algorithms
 
@@ -1005,7 +982,7 @@ digits (so `:::` or a leading single colon is false); true when the groups of bo
 
 - `luhn`: remove spaces and hyphens. Starting at the rightmost digit, add each digit, doubling every second
   digit and subtracting 9 from doubles over 9. The sum must be divisible by 10.
-- `otp-alphanumeric`: an uppercase alphanumeric candidate contains at least two ASCII letters and two ASCII digits.
+- `otp-alphanumeric`: an uppercase alphanumeric candidate contains at least two ASCII letters and two ASCII digits, and does not match `^[A-Za-z]{2,}[0-9]+$`.
 - `numericEdges: run`: before the **range**, reject a preceding `+`, `-`, or `.`, or a single ASCII space with
   an ASCII digit before it. After the range, reject any one of space, hyphen or dot followed immediately by a digit.
   When a phone match includes an extension, its range includes the extension for this guard.
@@ -1223,17 +1200,12 @@ mode and the boolean option `pii` (default false, 9.5).
 1. If `length > maxChars` (default `sync.maxChars`, 4,000,000): return `[REDACTED:size-limit]` with the hit
    `(size-limit, 0, length)`.
 2. If `length < 8` in `compat` without `pii`: return the text and no hits (in `strict`, and with `pii`, the text is scanned).
-3. Scan and splice. For a source that can be a whole JSON text, validate it with the JSON parser
-   after the input limit and before detection. On a valid source collect double-quoted string content
-   bounds in one forward scan, ignoring escaped quotes. Pass those bounds to §4.25. If no hits, return
-   unchanged. Otherwise, when the source was valid JSON and the first spliced output is not, run
-   detection and splice once more with only the mnemonic list extension disabled. Keep other rules
-   and unlabelled mnemonic detection on; reuse full-tier hits on retry. Do not retry cap/limit results.
-   On retry, a single hit covering the whole source becomes one JSON string containing its marker.
-   Otherwise require that every replacement range lies inside one original string and neither endpoint
-   splits a JSON escape. Splice those placeholders as JSON-escaped string contents. If a range is unsafe,
-   return the JSON string `"[REDACTED:error]"` with the single full-source `error` hit. This keeps JSON
-   valid without a third parse or passing through an unsafe hit. Return the hits of the chosen result.
+3. Detect once and splice once. If no hits, return unchanged. If the whole source is valid JSON,
+   splice ranges inside one string as JSON-escaped content, without splitting any escape. Splice a
+   hit covering exactly one bare JSON number, `true`, `false`, or `null` as a JSON string containing
+   its marker. Preserve original hit ranges. If a hit crosses token boundaries or splits a string
+   escape, return the JSON string `"[REDACTED:error]"` with the single full-source `error` hit.
+   Size-limit results are unchanged. Invalid JSON source uses the ordinary text splice.
 4. An unexpected failure at any point (both modes): return `[REDACTED:redaction-failed]` and the hit
    `(redaction-failed, 0, 0)`.
 
@@ -1498,9 +1470,9 @@ that expects the miss, so closing one later changes no existing vector.
 - **OTP codes** need a supported context (4.22). Digits alone in a table cell and unsupported words or brands miss.
 - **Mnemonic formatting**: words on separate lines, numbered words (`1. pipe 2. hour …`), and words separated
   by hyphens or nonbreaking spaces may stay visible, even after a label if detection stops partway through.
-- **Compound mnemonic keys** after a labelled list, such as `[hour][maid]: ok` or `"hour"[maid]=ok`,
-  can have a component masked. This does not leave the preceding accepted seed word visible.
-- **Bare mnemonic booleans** after `"`, `[` or `]` stop a labelled list. Text such as `seed: [true, hour, maid]` can stay visible.
+- **Long following keys in raw text**: a quoted key starting with a BIP39 word may lose that word
+  if its assignment delimiter (`:` or `=`) falls outside the 256-UTF-16-unit lookahead, including any
+  space after the closing quote. Following keys in valid whole JSON are protected.
 - **Escaped JSON mnemonic labels** such as `\"mnemonic\":\"pipe hour maid\"` are not recognized as
   keyed labels in raw text. Parse or decode the payload before redacting if those labels must be checked.
 - **Card and IBAN formatting**: groups separated by nonbreaking spaces, dots or line breaks may stay partly or

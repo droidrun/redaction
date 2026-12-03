@@ -64,8 +64,10 @@ LEGACY_PREFIX = "@secretlint/secretlint-rule-"
 KEY_COLLISION_CASES = 120
 # Repeated "tail" contains checksum-valid BIP39 windows (SPEC 4.25).
 MNEMONIC_WINDOW_CASES = {f"large-window-{index}" for index in range(7)}
-# The old cookie output split a JSON escape; the safety net now replaces the document (SPEC 9.1/9.4).
-JSON_ESCAPE_CASES = {f"cookie-escape-{index}" for index in (7, 15, 23, 59, 67, 75, 111, 119, 127)}
+# A cookie hit that splits a JSON escape replaces the document (SPEC 9.1/9.4).
+JSON_ESCAPE_CASES = {
+    f"cookie-escape-{index}" for index in (3, 7, 11, 15, 23, 55, 59, 63, 67, 75, 107, 111, 115, 119, 127)
+}
 # Object keys that are full-tier tokens (decided 2026-11-18): the recorded 0.2.0 output left them, or
 # redacted only the password of a URL in them; the full tier now replaces the whole key.
 DATABASE_URL = "[REDACTED:database-connection-string]"

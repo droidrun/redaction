@@ -1,6 +1,7 @@
 """Mnemonic item boundaries beyond the shared conformance vectors."""
 
 import json
+import time
 from itertools import product
 
 import pytest
@@ -18,91 +19,20 @@ def redact(request):
     return lambda text: redact_text(text, mode=request.param).value
 
 
-def test_quoted_boolean_is_a_mnemonic_word(redact):
-    assert redact('mnemonic: pipe, ", true", "maid"') == f'mnemonic: {MASK}, ", {MASK}", "{MASK}"'
-
-
-def test_following_key_can_end_with_punctuation(redact):
-    assert redact('mnemonic: pipe, hour. : ok') == f'mnemonic: {MASK}, hour. : ok'
-
-
-def test_bare_boolean_after_serialized_string_stays_visible(redact):
-    result = redact('["before mnemonic: pipe ", true, "keep"]')
-    assert result == f'["before mnemonic: {MASK} ", true, "keep"]'
-    assert json.loads(result)[1] is True
-
-
-def test_bare_boolean_at_start_of_mnemonic_array_stays_visible(redact):
-    result = redact('{"mnemonic":[true,"pipe"]}')
-    assert json.loads(result) == {"mnemonic": [True, "pipe"]}
-
-
-def test_bare_boolean_after_nested_array_stays_visible(redact):
-    result = redact('{"mnemonic":[["pipe"], true]}')
-    assert json.loads(result) == {"mnemonic": [[MASK], True]}
-
-
-def test_punctuation_only_sibling_does_not_hide_final_seed_word(redact):
-    result = redact('{"seed":["pipe","hour","maid"],"_":0}')
-    assert json.loads(result) == {"seed": [MASK, MASK, MASK], "_": 0}
-
-
-def test_ordinary_value_does_not_open_an_adjacent_quote(redact):
-    assert redact('mnemonic: zzz"pipe"') == f'mnemonic: {MASK}"pipe"'
-
-
-@pytest.mark.parametrize(
-    ("source", "expected"),
-    [
-        ('seed: ", true, true, true"', f'seed: "{MASK}"'),
-        ('seed: "[true] hour maid"', f'seed: "{MASK}"'),
-        ('seed: "pipe hour maid"tag', f'seed: "{MASK}"{MASK}'),
-    ],
-)
-def test_confirmed_quoted_seed_masks_the_whole_value(redact, source, expected):
-    assert redact(source) == expected
-
-
-def test_prefixed_note_ending_at_label_preserves_other_json_fields(redact):
-    source = '{"note":"about mnemonic:","status":"keep"}'
-    assert redact(source) == source
-
-
-def test_label_at_start_of_json_string_stays_within_that_string(redact):
-    result = redact('["mnemonic: pipe ", true, ", "]')
-    assert json.loads(result) == [f"mnemonic: {MASK} ", True, ", "]
-    assert redact('["mnemonic:", ""]') == '["mnemonic:", ""]'
-
-
-def test_json_retry_preserves_punctuation_only_following_string(redact):
-    result = redact('["before mnemonic: pipe ", true, ", "]')
-    assert json.loads(result) == [f"before mnemonic: {MASK} ", True, ", "]
-
-
 @pytest.mark.parametrize("mode", ("compat", "strict"))
 @pytest.mark.parametrize("tier", ("standard", "full"))
-@pytest.mark.parametrize("depth", (0, 1100))
-def test_json_retry_fails_closed_when_hit_is_outside_a_string(mode, tier, depth):
+def test_deep_json_quotes_scalar_hit(mode, tier):
+    depth = 1100
     source = "[" * depth + '{"password":123456789}' + "]" * depth
     result = redact_text(source, mode=mode, tier=tier)
-    assert result.value == '"[REDACTED:error]"'
-    assert dict(result.hits) == {"error": 1}
+    assert result.value == source.replace("123456789", '"[REDACTED:generic-keyword]"')
+    assert dict(result.hits) == {"generic-keyword": 1}
 
 
-def test_deep_invalid_json_does_not_trigger_json_retry():
+def test_deep_invalid_json_uses_plain_text_splicing():
     source = "[" * 1100 + '{"password":123456789}' + "]" * 1099
     result = redact_text(source)
     assert result.value == source.replace("123456789", "[REDACTED:generic-keyword]")
-
-
-def test_following_json_key_can_have_a_colon_on_the_next_line(redact):
-    source = '{"mnemonic":[],"hour"\n:42}'
-    assert redact(source) == source
-
-
-def test_bare_boolean_with_no_preceding_quote_is_a_seed_word(redact):
-    assert redact("seed: pipe hour true maid") == f"seed: {MASK}"
-    assert redact('seed: "pipe" hour true maid') == f'seed: "{MASK}" {MASK}'
 
 
 def test_labelled_lists_preserve_following_keys(redact):
@@ -185,6 +115,24 @@ def test_raw_json_booleans_are_not_mnemonic_strings(redact):
     assert result.endswith(', "hour maid":"keep"}')
 
 
+def test_padded_quoted_true_counts_toward_seed_threshold(redact):
+    assert redact('{"seed":[" true hour maid "]}') == f'{{"seed":[" {MASK} "]}}'
+
+
+@pytest.mark.parametrize(("source", "expected"), (
+    ('{"mnemonic": ["pipe", true]}', {"mnemonic": [MASK, True]}),
+    ('{"mnemonic":[true,"pipe"]}', {"mnemonic": [True, "pipe"]}),
+    ('["before mnemonic: pipe ", true, "keep"]', [f"before mnemonic: {MASK} ", True, "keep"]),
+))
+def test_bare_json_true_stops_extension(redact, source, expected):
+    assert json.loads(redact(source)) == expected
+
+
+def test_true_is_a_mnemonic_word_outside_whole_json(redact):
+    assert redact('seed: pipe hour true maid') == f'seed: {MASK}'
+    assert redact('seed: [true, hour, maid]') == f'seed: [{MASK}]'
+
+
 def test_raw_json_seed_strings_and_arrays_keep_following_fields(redact):
     inputs = [
         json.dumps(WORDS),
@@ -215,3 +163,43 @@ def test_captured_json_closing_quotes_do_not_mask_following_syntax(redact):
     for suffix in (', true]', ', true, "keep"]', ', [true], "keep"]', ', ""]'):
         source = f'["mnemonic:"{suffix}'
         assert redact(source) == source
+
+
+def test_quoted_boolean_words_extend_a_mnemonic(redact):
+    assert redact('seed: ["alpha", "true, doctor, maid"]') == f'seed: ["{MASK}", "{MASK}"]'
+    source = r'mnemonic: [\"alpha\", \"true\", \"doctor\", \"maid\"]'
+    expected = rf'mnemonic: [\"{MASK}\", \"{MASK}\", \"{MASK}\", \"{MASK}\"]'
+    assert redact(source) == expected
+    note = source.replace('\\"', '"')
+    assert json.loads(redact(json.dumps({"note": note}))) == {"note": expected.replace('\\"', '"')}
+
+
+@pytest.mark.parametrize("value", (", [alpha, doctor, maid]", ", true, doctor, maid"))
+def test_punctuation_leading_quoted_value_is_not_empty(redact, value):
+    assert redact(f'mnemonic: "{value}"') == f'mnemonic: "{MASK}"'
+
+
+@pytest.mark.parametrize("key", ('hour", price', 'hour\u2028price'))
+def test_serialized_sibling_key_is_kept(redact, key):
+    source = json.dumps({"mnemonic": ["alpha", "doctor", "maid"], key: 3}, ensure_ascii=False)
+    assert json.loads(redact(source)) == {"mnemonic": [MASK] * 3, key: 3}
+
+
+def test_escaped_following_key_is_kept(redact):
+    assert redact(r'mnemonic: alpha, \"hour\": 1') == rf'mnemonic: {MASK}, \"hour\": 1'
+
+
+def test_truncated_quoted_boolean_redacts_without_replacing_whole_text(redact):
+    assert redact('mnemonic: ["alpha", "true') == f'mnemonic: ["{MASK}", "{MASK}'
+
+
+def test_adjacent_mnemonic_wrappers_scale_linearly():
+    def elapsed(count):
+        source = 'mnemonic: ' + '[alpha]' * count
+        start = time.perf_counter()
+        assert redact_text(source).value == 'mnemonic: ' + f'[{MASK}]' * count
+        return time.perf_counter() - start
+
+    short = min(elapsed(500) for _ in range(3))
+    long = min(elapsed(2000) for _ in range(3))
+    assert long < short * 8

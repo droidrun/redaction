@@ -9,8 +9,8 @@ from ._spec import ALGORITHMS
 WORDS = {word: index for index, word in enumerate(ALGORITHMS["mnemonic"]["words"])}
 SEED_PREFIX_WORDS = 3
 _PREFIX_WORD = re.compile(r"[A-Za-z]{3,8}(?![A-Za-z0-9_])")
-_SPACE = run_pattern(r"[ \t]")
-_LIST_GAP = run_pattern("{{MNEMONIC_LIST_GAP}}")
+_SPACE = run_pattern(r"[ \t\r\n\u2028\u2029]")
+_LIST_GAP = run_pattern(r"(?:{{MNEMONIC_LIST_GAP}}|[\r\n\u2028\u2029])")
 
 
 def begins_with_bip39_words(value: str, limit: int | None) -> bool:
