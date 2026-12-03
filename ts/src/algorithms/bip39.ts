@@ -11,29 +11,16 @@ export function bip39Word(word: string): number | undefined {
     return WORDS.get(foldLower(word));
 }
 
-function bip39WordEnd(value: string, start: number, limit: number): number {
-    PREFIX_WORD.lastIndex = start;
-    const match = PREFIX_WORD.exec(value);
-    const end = PREFIX_WORD.lastIndex;
-    return match !== null && end <= limit && bip39Word(match[0]) !== undefined ? end : start;
-}
-
-/** Count leading words within one item; `end` includes intervening and trailing list gaps. */
-export function bip39Prefix(value: string, start: number, limit: number, max = Infinity): { count: number; end: number } {
-    let end = runEnd(value, start, isSpace, limit - start);
-    let count = 0;
-    while (end < limit && count < max) {
-        const wordEnd = bip39WordEnd(value, end, limit);
-        if (wordEnd === end) break;
-        end = wordEnd;
-        if (++count === max) break;
-        end = runEnd(value, end, isMnemonicListGap, limit - end);
-    }
-    return { count, end };
-}
-
+/** Parsed field verdict: keep the original ASCII-only BIP39 prefix test. */
 export function beginsWithBip39Words(value: string): boolean {
-    return bip39Prefix(value, 0, value.length, SEED_PREFIX_WORDS).count === SEED_PREFIX_WORDS;
+    let at = runEnd(value, 0, isSpace);
+    for (let count = 0; count < SEED_PREFIX_WORDS; count++) {
+        PREFIX_WORD.lastIndex = at;
+        const match = PREFIX_WORD.exec(value);
+        if (match === null || bip39Word(match[0]) === undefined) return false;
+        if (count + 1 < SEED_PREFIX_WORDS) at = runEnd(value, PREFIX_WORD.lastIndex, isMnemonicListGap);
+    }
+    return true;
 }
 
 // FIPS 180-4 SHA-256 round constants. BIP39 entropy (16–32 bytes) fits one padded block.

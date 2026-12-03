@@ -141,9 +141,9 @@ else raises `TypeError`. Mnemonic detection is part of the standard tier in both
 ## Limits
 
 - Seed phrases split over lines, numbered, or separated by hyphens or nonbreaking spaces may be missed or only partly masked.
-- An apostrophe after a letter, digit or underscore never opens a quote, so `users' seed: 'pipe' …` stays masked.
-  In a single-quoted repr, this can leave a prefixed string such as `r' mnemonic: zzz'` unclosed and mask the next
-  field too (`{'note': r' mnemonic: zzz', 'hour':42}`). This over-masks; it never leaks. JSON input is unaffected.
+- Compound keys such as `[hour][maid]: ok` or `"hour"[maid]=ok` after a labelled seed list may have a component masked.
+- A mnemonic label inside a JSON string whose value ends with a space, followed by a bare JSON literal and a string starting with a separator (`["before mnemonic: pipe ", true, ", "]`), can produce invalid JSON. No seed word leaks.
+- Escaped JSON labels such as `\"mnemonic\"` are not recognized as keyed labels in raw text. Parse or decode the payload first.
 - Cards and IBANs grouped with nonbreaking spaces, dots or newlines may be missed. `payment for order 4111111111111111`
   stays visible because `order` suppresses the card rule.
 - Compound localized password keys (`DB_PASSWORT`, `neuesPasswort`) and ASCII spellings (`haslo`, `sifre`, `contrasena`) may be missed.

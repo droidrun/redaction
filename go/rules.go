@@ -293,8 +293,10 @@ func (e *engine) buildRules(
 
 // detectOpts is what decides the rule list of a scan: the mode and the opt-in `pii` group (SPEC 4).
 type detectOpts struct {
-	strict bool
-	pii    bool
+	strict      bool
+	pii         bool
+	jsonStrings []span
+	keyedOnly   bool
 }
 
 // scanFloor is the shortest text (or object key) a scan looks at: none in strict or with `pii`, else
@@ -368,7 +370,7 @@ func (e *engine) detect(t *text, opts detectOpts, full ...hit) []hit {
 			}
 		}
 	}
-	if spans := e.mnemonic.scan(t, mergeHits(hits)); len(spans) != 0 {
+	if spans := e.mnemonic.scan(t, mergeHits(hits), opts); len(spans) != 0 {
 		mnemonicHits := make([]hit, 0, len(spans)+len(hits)-piiStart)
 		for _, s := range spans {
 			mnemonicHits = append(mnemonicHits, hit{id: e.mnemonic.id, start: s.start, end: s.end})

@@ -1,4 +1,4 @@
-"""The letter guard of the full tier (SPEC 5.6): "the code point before a position is not a letter".
+"""Pinned Unicode letters and the letter guard (SPEC 4.25 and 5.6).
 
 The letters are the Unicode 15.0.0 categories Lu, Ll, Lt, Lm and Lo as the table of `algorithms.json`
 (never `unicodedata`, whose Unicode version is the interpreter's).
@@ -32,17 +32,21 @@ def is_letter(code_point: int) -> bool:
     return index >= 0 and code_point <= _HIGHS[index]
 
 
-def _code_point_before(units: str, at: int) -> int:
-    """The code point that ends at `at`: a surrogate pair is one code point, a lone surrogate is itself."""
-    unit = ord(units[at - 1])
-    if not 0xDC00 <= unit <= 0xDFFF or at < 2:
-        return unit
-    lead = ord(units[at - 2])
-    if not 0xD800 <= lead <= 0xDBFF:
-        return unit
-    return _ASTRAL_BASE + ((lead - 0xD800) << _SURROGATE_BITS) + (unit - 0xDC00)
+def code_point_at(units: str, at: int) -> int:
+    """The code point starting at `at`; a lone surrogate is itself."""
+    lead = ord(units[at])
+    if 0xD800 <= lead <= 0xDBFF and at + 1 < len(units):
+        trail = ord(units[at + 1])
+        if 0xDC00 <= trail <= 0xDFFF:
+            return _ASTRAL_BASE + ((lead - 0xD800) << _SURROGATE_BITS) + (trail - 0xDC00)
+    return lead
 
 
 def passes_letter_guard(units: str, start: int) -> bool:
     """False (the start is refused) when the code point before `start` is a letter."""
-    return start == 0 or not is_letter(_code_point_before(units, start))
+    if start == 0:
+        return True
+    at = start - 1
+    if at > 0 and "\udc00" <= units[at] <= "\udfff" and "\ud800" <= units[at - 1] <= "\udbff":
+        return not is_letter(code_point_at(units, at - 1))
+    return not is_letter(ord(units[at]))

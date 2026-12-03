@@ -159,10 +159,11 @@ func (r *recorder) result() Result {
 
 // scanMode says how a text or a leaf is scanned: which tier, and what a failure or a size limit does.
 type scanMode struct {
-	tier     Tier
-	strict   bool
-	pii      bool
-	maxChars int
+	tier         Tier
+	strict       bool
+	pii          bool
+	maxChars     int
+	preserveJSON bool
 }
 
 func (e *engine) scanMode(opts Options, lim limits) scanMode {
@@ -176,20 +177,63 @@ func (m scanMode) detect() detectOpts {
 
 // scan scans a text of units in the given mode and returns it with the hits spliced.
 func (e *engine) scan(units []uint16, mode scanMode, rec *recorder) []uint16 {
-	switch {
-	case mode.tier == TierFull && mode.strict:
-		return e.redactFullStrict(units, mode.detect(), rec)
-	case mode.tier == TierFull:
-		return e.redactFullCompat(units, mode.detect(), rec)
+	t := newText(units)
+	opts := mode.detect()
+	capHit := mode.tier == TierFull && mode.strict && len(units) > e.spec.algorithms.Full.ScanCap
+	var escapes []span
+	if mode.preserveJSON && !capHit && validJSONText([]byte(t.mapped)) {
+		opts.jsonStrings, escapes = jsonStringSpans(units)
 	}
-	return e.redactUnits(units, mode.detect(), rec)
-}
-
-// redactUnits scans a text of units with the standard rules and returns it with the hits spliced.
-func (e *engine) redactUnits(units []uint16, opts detectOpts, rec *recorder) []uint16 {
-	hits := e.detect(newText(units), opts)
+	var hits, full []hit
+	if mode.tier == TierFull {
+		var finished bool
+		hits, finished = e.tryDetect(func() []hit {
+			if t.length() >= e.scanFloor(opts) {
+				full = e.detectFullWindows(t)
+			}
+			return e.detect(t, opts, full...)
+		})
+		if !finished && !mode.strict {
+			full = nil
+			hits, finished = e.tryDetect(func() []hit { return e.detect(t, opts) })
+		}
+		if !finished {
+			return e.errorText(rec)
+		}
+	} else {
+		hits = e.detect(t, opts)
+	}
+	if capHit {
+		sizeLimit := e.spec.algorithms.RuleIDs.SizeLimit
+		hits = mergeHits(append(hits, hit{id: sizeLimit, start: e.spec.algorithms.Full.ScanCap, end: len(units)}))
+		rec.fail(sizeLimit)
+	}
+	if len(hits) == 0 {
+		return units
+	}
+	out := e.splice(units, hits)
+	checkJSON := opts.jsonStrings != nil
+	for _, h := range hits {
+		if h.id == e.spec.algorithms.RuleIDs.SizeLimit {
+			checkJSON = false
+			break
+		}
+	}
+	if checkJSON && !validJSONText([]byte(unitsToString(out))) {
+		opts.keyedOnly = true
+		hits = e.detect(t, opts, full...)
+		if len(hits) == 1 && hits[0].start == 0 && hits[0].end == len(units) {
+			rec.addHits(hits)
+			return decodeUTF8(string(appendString(nil, e.placeholders.readUnits(hits[0].id))))
+		}
+		var safe bool
+		out, safe = e.spliceJSONStrings(units, hits, opts.jsonStrings, escapes)
+		if !safe {
+			return decodeUTF8(string(appendString(nil, e.errorText(rec))))
+		}
+	}
 	rec.addHits(hits)
-	return e.splice(units, hits)
+	return out
 }
 
 func unitsToString(units []uint16) string {
@@ -245,6 +289,7 @@ func (e *engine) redactText(s string, mode scanMode, rec *recorder) string {
 		rec.add(sizeLimit)
 		return e.placeholders.read(sizeLimit)
 	}
+	mode.preserveJSON = true
 	out := e.scan(units, mode, rec)
 	if len(rec.hits) == 0 && utf8.ValidString(s) {
 		return s
