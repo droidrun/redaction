@@ -1,6 +1,5 @@
 """Standard-tier detection (SPEC 4.10) and the hit merge and splice (SPEC section 7)."""
 
-from collections.abc import Callable
 from typing import Any, NamedTuple
 
 from . import _full_rules, _iban, _mnemonic, _rules
@@ -135,10 +134,7 @@ def _collect_pii(units: str) -> list[Hit]:
     return hits
 
 
-def detect(
-    units: str, options: Detect, full: tuple[Hit, ...] | list[Hit] = (), *,
-    string_ranges: list[Range] | None = None, keyed_only: bool = False,
-) -> list[Hit]:
+def detect(units: str, options: Detect, full: tuple[Hit, ...] | list[Hit], tokens: list[Range] | None) -> list[Hit]:
     """The merged hits of the standard rules of `options` over the whole unit string."""
     if len(units) < scan_floor(options):
         return []
@@ -147,7 +143,7 @@ def detect(
     selected = tuple((start, end) for _, start, end in merge_hits([*full, *hits, *pii]))
     mnemonic = [
         (_MNEMONIC_RULE["id"], start, end)
-        for start, end in _MNEMONIC(units, selected, string_ranges, keyed_only)
+        for start, end in _MNEMONIC(units, selected, tokens or [])
     ]
     return merge_hits([*full, *hits, *mnemonic, *pii])
 
@@ -157,14 +153,14 @@ def detect_full_rules(units: str) -> list[Hit]:
     return sorted(_collect(_FULL_PIPELINE, units), key=lambda hit: (hit[1], hit[2]))
 
 
-def splice(units: str, hits: list[Hit], escape: Callable[[str], str] | None = None) -> str:
+def splice(units: str, hits: list[Hit], quoted: set[int] | None = None) -> str:
     """The text with every (merged) hit replaced by its read placeholder."""
     parts: list[str] = []
     cursor = 0
     for rule_id, start, end in hits:
         parts.append(units[cursor:start])
         placeholder = build_read_placeholder(rule_id)
-        parts.append(escape(placeholder) if escape is not None else placeholder)
+        parts.append(f'"{placeholder}"' if quoted is not None and start in quoted else placeholder)
         cursor = end
     parts.append(units[cursor:])
     return "".join(parts)

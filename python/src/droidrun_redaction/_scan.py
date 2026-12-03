@@ -4,7 +4,7 @@ import json
 from collections.abc import Callable
 
 from ._detect import Detect, Hit, detect, detect_full_rules, merge_hits, scan_floor, splice
-from ._json_text import is_json_text, json_string_ranges, safe_json_ranges
+from ._json_text import json_scalar_hits, json_tokens
 from ._placeholder import build_read_placeholder
 from ._spec import ALGORITHMS
 from ._units import to_units
@@ -19,18 +19,15 @@ def scan_units(units: str, options: Detect, full: tuple[Hit, ...] | list[Hit] = 
     """The unit string with its secrets replaced, and the hits (no length cap here)."""
     if len(units) < scan_floor(options):
         return units, []
-    strings = json_string_ranges(units)
-    hits = detect(units, options, full, string_ranges=strings)
+    tokens = json_tokens(units)
+    hits = detect(units, options, full, tokens)
     if not hits:
         return units, hits
-    redacted = splice(units, hits)
-    if strings is None or any(rule_id == RULE_IDS["sizeLimit"] for rule_id, _, _ in hits) or is_json_text(redacted):
-        return redacted, hits
-    hits = detect(units, options, full, string_ranges=strings, keyed_only=True)
-    if len(hits) == 1 and hits[0][1:] == (0, len(units)):
-        return json.dumps(splice(units, hits)), hits
-    if safe_json_ranges(units, strings, [(start, end) for _, start, end in hits]):
-        return splice(units, hits, lambda placeholder: json.dumps(placeholder)[1:-1]), hits
+    if tokens is None:
+        return splice(units, hits), hits
+    quoted = json_scalar_hits(units, [(start, end) for _, start, end in hits], tokens)
+    if quoted is not None:
+        return splice(units, hits, quoted), hits
     rule_id = RULE_IDS["error"]
     return json.dumps(build_read_placeholder(rule_id)), [(rule_id, 0, len(units))]
 
@@ -136,7 +133,7 @@ def scan_full_strict(units: str, options: Detect) -> tuple[str, list[Hit], str |
             return units, [], None
         full = _window_hits(units[:cap])
         if len(units) > cap:
-            hits = detect(units, options, full, string_ranges=json_string_ranges(units))
+            hits = detect(units, options, full, json_tokens(units))
             hits = merge_hits([*hits, (RULE_IDS["sizeLimit"], cap, len(units))])
             return splice(units, hits), hits, None
         text, hits = scan_units(units, options, full)

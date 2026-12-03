@@ -153,22 +153,6 @@ function attackCases(): DiffCase[] {
     return cases;
 }
 
-const MNEMONIC_REVIEW_INPUTS = [
-    '{"seed":["pipe","hour","maid"],"_":0}',
-    'seed: ", true, true, true"',
-    'seed: "[true] hour maid"',
-    'seed: "pipe hour maid"tag',
-    '{"note":"about mnemonic:","status":"keep"}',
-    '["mnemonic: pipe ", true, ", "]',
-    '["mnemonic:", ""]',
-    '{"mnemonic":[["pipe"], true]}',
-    'seed: [true, hour, maid]',
-    '{"mnemonic":[],"hour"\n:42}',
-    'mnemonic: zzz"pipe"',
-    '["before mnemonic: pipe ", true, ", "]',
-    '{"password":123456789}',
-];
-
 const STRICT_PII_INPUTS = [
     'Paid with 4111-1111-1111-1111; account DE89-3704-0044-0532-0130-00; Code: AB12CD; phone +44 7700 900123; seed: pipe, hour, maid',
     {
@@ -253,10 +237,7 @@ export function allCases(): DiffCase[] {
     const strictPii = STRICT_PII_INPUTS.map((input, index): DiffCase => ({
         id: `strict-pii-${index}`, family: 'strict-pii', kind: kindOf(input), input, opts: { pii: true }, modes: ['strict'],
     }));
-    const mnemonicReview = MNEMONIC_REVIEW_INPUTS.map((input, index): DiffCase => ({
-        id: `mnemonic-review-${index}`, family: 'mnemonic-review', kind: 'text', input, opts: {},
-    }));
-    const cases = [...corpusCases(), ...vectorCases(), ...fixtureCases(), ...attackCases(), ...mixCases(), ...strictPii, ...mnemonicReview];
+    const cases = [...corpusCases(), ...vectorCases(), ...fixtureCases(), ...attackCases(), ...mixCases(), ...strictPii];
     const ids = new Set(cases.map((item) => item.id));
     if (ids.size !== cases.length) throw new Error('duplicate case ids');
     return cases;

@@ -133,10 +133,10 @@ def key_verdict(key: str, value: object = None) -> KeyVerdict:
     not `max_tokens`, `prompt_tokens`). A key that was itself redacted is read without its placeholders.
     A string under `seed` that exceeds the default text input limit gets `string` without probing it.
     """
-    return _key_verdict(key, value, ALGORITHMS["sync"]["maxChars"])
+    return field_key_verdict(key, value, ALGORITHMS["sync"]["maxChars"])
 
 
-def _key_verdict(key: str, value: object, seed_limit: int | None) -> KeyVerdict:
+def field_key_verdict(key: str, value: object, seed_limit: int | None) -> KeyVerdict:
     text = " ".join(literal_segments(key)) if PLACEHOLDER_MARK in key else key
     if len(text) == 4 and fold_lower(text) == "seed" and isinstance(value, str):
         if seed_limit is not None and (

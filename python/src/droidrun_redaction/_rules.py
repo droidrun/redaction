@@ -47,6 +47,7 @@ Filter = Callable[[str, Range, Range], bool]
 _STATUS_WORDS = frozenset(RULES["statusWords"])
 _TWO_ASCII_DIGITS = re.compile(r"[0-9][A-Z0-9]*[0-9]")
 _TWO_ASCII_CAPITALS = re.compile(r"[A-Z][A-Z0-9]*[A-Z]")
+_LETTERS_THEN_DIGITS = re.compile(r"[A-Za-z]{2,}[0-9]+")
 _ASCII_WORD = re.compile(r"[A-Za-z0-9_]")
 _COMPACT_DATE = re.compile(r"(?:19|20)[0-9]{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])")
 _DATE_YEAR = re.compile(r"(?:19|20)[0-9]{2}")
@@ -84,7 +85,11 @@ def _prepare_check(rule: dict[str, Any]) -> Callable[[str], bool]:
     if check == "ipv6-zone":
         return lambda value: is_ipv6(value.split("%", 1)[0], min_colons)
     if check == "otp-alphanumeric":
-        return lambda value: _TWO_ASCII_DIGITS.search(value) is not None and _TWO_ASCII_CAPITALS.search(value) is not None
+        return lambda value: (
+            _TWO_ASCII_DIGITS.search(value) is not None
+            and _TWO_ASCII_CAPITALS.search(value) is not None
+            and _LETTERS_THEN_DIGITS.fullmatch(value) is None
+        )
     if check == "luhn":
         return _passes_luhn
     raise SpecError("redaction spec holds an unknown check")

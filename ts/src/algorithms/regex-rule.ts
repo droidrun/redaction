@@ -48,7 +48,7 @@ function prepareCheck(filter: Filter): (value: string) => boolean {
     if (filter.check === undefined) return () => true;
     if (filter.check === 'ipv6') return (value) => isIpv6(value, filter.minColons ?? 0);
     if (filter.check === 'ipv6-zone') return (value) => isIpv6(value.slice(0, value.indexOf('%')), filter.minColons ?? 0);
-    if (filter.check === 'otp-alphanumeric') return (value) => /[A-Z][A-Z0-9]*[A-Z]/.test(value)
+    if (filter.check === 'otp-alphanumeric') return (value) => !/^[A-Za-z]{2,}[0-9]+$/.test(value) && /[A-Z][A-Z0-9]*[A-Z]/.test(value)
         && /[0-9][A-Z0-9]*[0-9]/.test(value);
     if (filter.check === 'luhn') {
         return (value) => {

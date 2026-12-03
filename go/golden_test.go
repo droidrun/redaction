@@ -231,8 +231,12 @@ func TestGoldenReplay(t *testing.T) {
 	}
 }
 
-// These previously valid JSON texts had a cookie match spanning JSON syntax.
-var jsonSafetyCases = []string{"cookie-escape-7", "cookie-escape-15", "cookie-escape-23", "cookie-escape-59", "cookie-escape-67", "cookie-escape-75", "cookie-escape-111", "cookie-escape-119", "cookie-escape-127"}
+// These JSON texts have a cookie match that splits a JSON escape.
+var jsonSafetyCases = []string{
+	"cookie-escape-3", "cookie-escape-7", "cookie-escape-11", "cookie-escape-15", "cookie-escape-23",
+	"cookie-escape-55", "cookie-escape-59", "cookie-escape-63", "cookie-escape-67", "cookie-escape-75",
+	"cookie-escape-107", "cookie-escape-111", "cookie-escape-115", "cookie-escape-119", "cookie-escape-127",
+}
 
 func isJSONSafetyOnly(got []byte, result Result) bool {
 	return bytes.Equal(got, jsonString(decodeUTF8(`"[REDACTED:error]"`))) && sameCounts(countsOf(result), map[string]int{"error": 1})

@@ -6,8 +6,10 @@ import re
 from ._base64_json import is_json_container
 from ._patterns import Range
 
-_STRING_SYNTAX = re.compile(r'\\(?:u[0-9a-fA-F]{4}|.)|"')
 _ESCAPE = re.compile(r'\\(?:u[0-9a-fA-F]{4}|.)')
+_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|true|false|null')
+_JSON_START = re.compile(r'[ \t\r\n]*[\[{"0-9tfn-]')
+_KEY_DELIMITER = re.compile(r'[ \t\r\n]*:')
 
 
 def _reject_constant(value: str) -> None:
@@ -26,39 +28,48 @@ def is_json_text(text: str) -> bool:
     return True
 
 
-def json_string_ranges(text: str) -> list[Range] | None:
-    """The string interiors of valid JSON, in UTF-16 offsets; None if not JSON."""
-    at = 0
-    while at < len(text) and text[at] in " \t\r\n":
-        at += 1
-    if at == len(text) or text[at] not in '{["-0123456789tfn' or not is_json_text(text):
+def json_tokens(text: str) -> list[Range] | None:
+    """String and scalar token ranges for a complete JSON text, or None for raw text."""
+    if not _JSON_START.match(text) or not is_json_text(text):
         return None
-    strings: list[Range] = []
-    start = -1
-    for event in _STRING_SYNTAX.finditer(text):
-        if text[event.start()] != '"':
-            continue
-        if start < 0:
-            start = event.end()
-        else:
-            strings.append((start, event.start()))
-            start = -1
-    return strings
+    return [token.span() for token in _TOKEN.finditer(text)]
 
 
-def safe_json_ranges(text: str, strings: list[Range], ranges: list[Range]) -> bool:
-    """Check ordered retry ranges against string interiors and complete escapes."""
-    next_string = 0
+def json_mnemonic_positions(text: str, tokens: list[Range]) -> tuple[set[int], set[int], set[int]]:
+    """Opening key quotes, closing string quotes and bare boolean starts."""
+    keys, closes, booleans = set(), set(), set()
+    for left, right in tokens:
+        if text[left] == '"':
+            closes.add(right - 1)
+            if _KEY_DELIMITER.match(text, right):
+                keys.add(left)
+        elif text[left] in "tf":
+            booleans.add(left)
+    return keys, closes, booleans
+
+
+def json_scalar_hits(text: str, ranges: list[Range], tokens: list[Range]) -> set[int] | None:
+    """Return starts of hits on whole scalars, or None if any hit is unsafe."""
+    ordered = iter(tokens)
+    token = next(ordered, None)
     escapes = _ESCAPE.finditer(text)
     escape = next(escapes, None)
+    scalars: set[int] = set()
     for left, right in ranges:
-        while next_string < len(strings) and strings[next_string][1] < left:
-            next_string += 1
-        if next_string == len(strings) or not strings[next_string][0] <= left <= right <= strings[next_string][1]:
-            return False
+        while token is not None and token[1] <= left:
+            token = next(ordered, None)
+        if token is None:
+            return None
+        if text[token[0]] != '"':
+            if (left, right) != token:
+                return None
+            scalars.add(left)
+            continue
+        if left <= token[0] or right >= token[1]:
+            return None
         for endpoint in (left, right):
             while escape is not None and escape.end() <= endpoint:
                 escape = next(escapes, None)
             if escape is not None and escape.start() < endpoint:
-                return False
-    return True
+                return None
+    return scalars
