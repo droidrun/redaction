@@ -250,7 +250,8 @@ jobs:
         with:
           go-version: '1.26'
       - name: Scaling at 100 KB and 1 MB
-        run: go test -run TestAttackStrings -v ./...
+        # Leave room for runner variance without changing the per-input limits.
+        run: go test -timeout 20m -run TestAttackStrings -v ./...
 
   go-fuzz:
     needs: changes

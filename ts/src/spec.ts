@@ -26,6 +26,8 @@ export type RulesSpec = {
 };
 export type KeysSpec = {
     specVersion: number;
+    localizedPasswords: string[];
+    mnemonicKeys: string[];
     structuralSkipKeys: string[];
     secretWords: string[][];
     extraSequences: string[][];
@@ -55,6 +57,8 @@ export type AlgorithmsSpec = {
     full: { scanWindow: number; scanOverlap: number; scanCap: number };
     strict: { maxChars: number; maxDepth: number; maxNodes: number };
     letters: { unicodeVersion: string; ranges: string };
+    ibanLengths: Record<string, number>;
+    mnemonic: { counts: number[]; words: string[] };
 };
 
 const SPEC_SUPPORTED_VERSION = 1;

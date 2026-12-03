@@ -1,8 +1,10 @@
 """Scanning one text (SPEC 9.1) and one object key (SPEC section 8) with the standard rules."""
 
+import json
 from collections.abc import Callable
 
 from ._detect import Detect, Hit, detect, detect_full_rules, merge_hits, scan_floor, splice
+from ._json_text import json_scalar_hits, json_tokens
 from ._placeholder import build_read_placeholder
 from ._spec import ALGORITHMS
 from ._units import to_units
@@ -13,10 +15,21 @@ STRICT_LIMITS = ALGORITHMS["strict"]
 FULL_LIMITS = ALGORITHMS["full"]
 
 
-def scan_units(units: str, options: Detect) -> tuple[str, list[Hit]]:
+def scan_units(units: str, options: Detect, full: tuple[Hit, ...] | list[Hit] = ()) -> tuple[str, list[Hit]]:
     """The unit string with its secrets replaced, and the hits (no length cap here)."""
-    hits = detect(units, options)
-    return splice(units, hits), hits
+    if len(units) < scan_floor(options):
+        return units, []
+    tokens = json_tokens(units)
+    hits = detect(units, options, full, tokens)
+    if not hits:
+        return units, hits
+    if tokens is None:
+        return splice(units, hits), hits
+    quoted = json_scalar_hits(units, [(start, end) for _, start, end in hits], tokens)
+    if quoted is not None:
+        return splice(units, hits, quoted), hits
+    rule_id = RULE_IDS["error"]
+    return json.dumps(build_read_placeholder(rule_id)), [(rule_id, 0, len(units))]
 
 
 def tally(counts: dict[str, int], hits: list[Hit]) -> None:
@@ -88,16 +101,6 @@ def _window_hits(units: str) -> list[Hit]:
     return merge_hits(found)
 
 
-def detect_full(units: str, options: Detect) -> list[Hit]:
-    """The merged hits of the full tier (SPEC 4.17): the full-tier rules over the first `scanCap` units, then
-    the standard rules of `options` over the whole text; on an equal start the full-tier rule's id wins."""
-    if len(units) < scan_floor(options):
-        return []
-    cap = FULL_LIMITS["scanCap"]
-    scanned = units if len(units) <= cap else units[:cap]
-    return merge_hits([*_window_hits(scanned), *detect(units, options)])
-
-
 def _error_text() -> tuple[str, list[Hit]]:
     rule_id = RULE_IDS["error"]
     return build_read_placeholder(rule_id), [(rule_id, 0, 0)]
@@ -108,8 +111,10 @@ def scan_full_compat(units: str, options: Detect) -> tuple[str, list[Hit], str |
     too the text is replaced by `[REDACTED:error]`. The third item is the class of the full rules' failure
     (None when they did not fail): the result is then the standard rules', or the error placeholder."""
     try:
-        hits = detect_full(units, options)
-        return (splice(units, hits) if hits else units), hits, None
+        if len(units) < scan_floor(options):
+            return units, [], None
+        text, hits = scan_units(units, options, _window_hits(units[:FULL_LIMITS["scanCap"]]))
+        return text, hits, None
     except Exception as failure:
         error = type(failure).__name__
     try:
@@ -123,10 +128,15 @@ def scan_full_strict(units: str, options: Detect) -> tuple[str, list[Hit], str |
     """SPEC 9.4 `strict`: no fallback and no unscanned rest. A failure replaces the whole text; the units
     beyond the scan cap become `[REDACTED:size-limit]` (merged with any hit they touch)."""
     try:
-        found = detect_full(units, options)
         cap = FULL_LIMITS["scanCap"]
+        if len(units) < scan_floor(options):
+            return units, [], None
+        full = _window_hits(units[:cap])
         if len(units) > cap:
-            found = merge_hits([*found, (RULE_IDS["sizeLimit"], cap, len(units))])
-        return (splice(units, found) if found else units), found, None
+            hits = detect(units, options, full, json_tokens(units))
+            hits = merge_hits([*hits, (RULE_IDS["sizeLimit"], cap, len(units))])
+            return splice(units, hits), hits, None
+        text, hits = scan_units(units, options, full)
+        return text, hits, None
     except Exception as error:
         return (*_error_text(), type(error).__name__)

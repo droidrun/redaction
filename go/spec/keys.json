@@ -1,6 +1,8 @@
 {
   "specVersion": 1,
   "description": "Key-name word lists of the key-name matcher (SPEC.md section 6).",
+  "localizedPasswords": ["passwort", "kennwort", "contraseña", "mot de passe", "mdp", "senha", "parola d'ordine", "parola d’ordine", "пароль", "wachtwoord", "hasło", "şifre", "lösenord"],
+  "mnemonicKeys": ["mnemonic", "mnemonic phrase", "recovery phrase", "seed phrase", "mnemonicphrase", "mnemonic_phrase", "mnemonic-phrase", "recoveryphrase", "recovery_phrase", "recovery-phrase", "seedphrase", "seed_phrase", "seed-phrase"],
   "structuralSkipKeys": [
     "type",
     "id"

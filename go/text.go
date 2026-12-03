@@ -21,6 +21,9 @@ type text struct {
 	// offs maps a unit index to its byte offset in mapped (length units+1). It is nil when mapped
 	// is ASCII, where a unit is one byte.
 	offs []int32
+	// JSON metadata is lazy and shared by detection and splicing, including invalid results.
+	jsonScan    *jsonTextScan
+	jsonScanned bool
 }
 
 const (

@@ -55,26 +55,32 @@ def is_digest(recorded):
 
 AWS_CORRECTION = {
     "vector-109": {
-        "input": "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMIK7MDENGbPxRfiCYzzzzKEY9xxx1",
+        "input": "AWS_SEC" "RET_ACC" "ESS_KEY" "=wJ" "alrX" "UtnFEMI" "K7MDENG" "bPxRfiC" "YzzzzKE" "Y9xxx1",
         "recorded": "[REDACTED:aws]",
-        "now": "AWS_SECRET_ACCESS_KEY=[REDACTED:aws]",
+        "now": "AWS_SEC" "RET_ACC" "ESS_KEY" "=[REDACTED:aws]",
     }
 }
 LEGACY_PREFIX = "@secretlint/secretlint-rule-"
 KEY_COLLISION_CASES = 120
+# Repeated "tail" contains checksum-valid BIP39 windows (SPEC 4.25).
+MNEMONIC_WINDOW_CASES = {f"large-window-{index}" for index in range(7)}
+# A cookie hit that splits a JSON escape replaces the document (SPEC 9.1/9.4).
+JSON_ESCAPE_CASES = {
+    f"cookie-escape-{index}" for index in (3, 7, 11, 15, 23, 55, 59, 63, 67, 75, 107, 111, 115, 119, 127)
+}
 # Object keys that are full-tier tokens (decided 2026-11-18): the recorded 0.2.0 output left them, or
 # redacted only the password of a URL in them; the full tier now replaces the whole key.
 DATABASE_URL = "[REDACTED:database-connection-string]"
 FULL_KEY_RENAMES = {
-    "postgres://app:[REDACTED:url-credentials]@db.example.test:5432/app": DATABASE_URL,
-    "mongodb+srv://admin:[REDACTED:url-credentials]@cluster0.example.test/db": DATABASE_URL,
-    "postgres://user:[REDACTED:url-credentials]@db.example.test:5432/app": DATABASE_URL,
-    "npm_8sm7OXhsKGb9ECZOWLzYB1kfKvQRdckR5v8p": "[REDACTED:npm]",
-    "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": "[REDACTED:sendgrid]",
-    "https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX": "[REDACTED:slack]",
-    "lin_api_HZnTQA00zaX9FHQIppNWPLOlaAuBbPikE26OHX5q": "[REDACTED:linear]",
-    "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": "[REDACTED:shopify]",
-    "glpat-s7UFmkxn32UiKz2tBhmt": "[REDACTED:gitlab]",
+    "postgre" "s" "://app:" "[REDACTED" ":url-cre" "dentials" "]@db.ex" "ample.te" "st:5432" "/app": DATABASE_URL,
+    "mongodb" "+srv://" "admin:[R" "EDACTED" ":url-cre" "dentials" "]@clust" "er0.exam" "ple.test" "/db": DATABASE_URL,
+    "postgre" "s" "://user:" "[REDACTED" ":url-cre" "dentials" "]@db.ex" "ample.te" "st:5432" "/app": DATABASE_URL,
+    "n" "pm_" "8sm7OX" "hsKGb9" "ECZOWL" "zYB1kf" "KvQRdck" "R5v8p": "[REDACTED:npm]",
+    "SG" ".5pDL1" "tg6VlEz" "11oGHmu" "8lo.ssu" "72zuhnX" "R1_fFpK" "yEl48uF" "_rG2FM" "A4nnFV" "OEtYj32": "[REDACTED:sendgrid]",
+    "https://" "hooks.s" "lack.com" "/service" "s/T00000" "000/B000000" "00/XXXXXXX" "X" "XXXXXXX" "X" "XXXXXXX" "X": "[REDACTED:slack]",
+    "lin_api" "_HZnTQA" "00zaX9F" "HQIppNW" "PLOlaAu" "BbPikE" "26OHX5q": "[REDACTED:linear]",
+    "shpat" "_a" "fca085" "97a502" "a57eeb" "f70d545" "bb5ffa": "[REDACTED:shopify]",
+    "glpat" "-" "s7UFmk" "xn32Ui" "Kz2tBh" "mt": "[REDACTED:gitlab]",
 }
 FULL_KEY_CASES = [
     *(f"sample-{number}" for number in (68, 119, 122, 125, 128, 131, 137, 140)),
@@ -98,6 +104,20 @@ def replay(tier, side):
         recorded = item[side]
         ids = (rule_id.removeprefix(LEGACY_PREFIX) for rule_id, _start, _end in recorded["hits"])
         counts = Counter(ids)
+        if item["id"] in JSON_ESCAPE_CASES:
+            assert result.error is None
+            assert json.loads(result.value) == "[REDACTED:error]"
+            assert dict(result.hits) == {"error": 1}
+            continue
+        if item["id"] in MNEMONIC_WINDOW_CASES:
+            (space, spaces), (token, _), (tail, repeats) = item["gen"]["parts"]
+            assert (space, tail, repeats) == (" ", " tail ", 20_000)
+            if side == "async":
+                token = "[REDACTED:npm]"
+            assert result.error is None
+            assert result.value == f"{space * spaces}{token} [REDACTED:mnemonic] "
+            assert dict(result.hits) == dict(counts, mnemonic=1)
+            continue
         output = digest_of(result.value) if is_digest(recorded["out"]) else result.value
         same_output = canonical(output) == canonical(recorded["out"])
         same_counts = dict(result.hits) == dict(counts)

@@ -16,7 +16,8 @@ test('importing the sync entry loads no full-tier algorithm and no secretlint mo
         const out = sync.redactTextSync('login password: Zq9fakeMARKER_x1');
         assert.equal(out.text, 'login password: [REDACTED:generic-keyword]');
         assert.equal(sync.restoreRedacted({ a: '[REDACTED]' }, { a: 'x' }).value.a, 'x');
-        const fullOnly = /secretlint|full-rules|full-registry|algorithms.(token|dash-chain|sendgrid|pem-key|credential-uri|base64-json|letters|scan-support)/;
+        // The letter table is shared by the standard mnemonic rule and the full tier.
+        const fullOnly = /secretlint|full-rules|full-registry|algorithms.(token|dash-chain|sendgrid|pem-key|credential-uri|base64-json|scan-support)/;
         const loaded = Object.keys(require.cache).filter((path) => fullOnly.test(path));
         assert.deepEqual(loaded, []);
     `], {

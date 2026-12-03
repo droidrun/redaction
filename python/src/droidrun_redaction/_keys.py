@@ -3,10 +3,13 @@
 import re
 from functools import lru_cache
 from typing import Literal
+from unicodedata import normalize
 
+from ._bip39 import begins_with_bip39_words
 from ._patterns import fold_lower
 from ._placeholder import PLACEHOLDER_MARK, literal_segments
-from ._spec import KEYS
+from ._spec import ALGORITHMS, KEYS
+from ._units import unit_length
 
 _SEQUENCES = [*KEYS["secretWords"], *KEYS["extraSequences"]]
 _EXACT_KEYS = frozenset(KEYS["exactKeys"])
@@ -17,6 +20,11 @@ _COUNT_WORDS = frozenset(KEYS["countWords"])
 _SUFFIX_WORDS = tuple(KEYS["suffixWords"])
 _PREFIX_WORDS = tuple(KEYS["prefixWords"])
 _PASS_LAST_WORD = KEYS["passLastWord"]
+_LOCALIZED_PASSWORDS = frozenset(KEYS["localizedPasswords"])
+_MNEMONIC_KEYS = frozenset(KEYS["mnemonicKeys"])
+_NEW_EXACT_KEYS = _LOCALIZED_PASSWORDS | _MNEMONIC_KEYS
+_MAX_EXACT_KEY_UNITS = 2 * max(map(len, _NEW_EXACT_KEYS), default=0)
+_EXACT_LOWER = str.maketrans({char: char.lower() for char in "ABCDEFGHIJKLMNOPQRSTUVWXYZÑŁŞÖАБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ"} | {"İ": "i"})
 
 
 # The word split of SPEC section 6 as one pattern: a run of capitals that no lower-case letter follows (a
@@ -43,6 +51,21 @@ def split_key_words(key: str) -> list[str]:
 
 def _compact_key(key: str) -> str:
     return _NOT_COMPACT.sub("", fold_lower(key).replace("İ", "i"))
+
+
+def exact_key_form(key: str) -> str:
+    # SPEC 6: no longer key can be canonically equivalent to one of the pinned names.
+    if len(key) > _MAX_EXACT_KEY_UNITS:
+        return ""
+    return normalize("NFC", key).translate(_EXACT_LOWER)
+
+
+def is_localized_password(key: str) -> bool:
+    return exact_key_form(key) in _LOCALIZED_PASSWORDS
+
+
+def is_mnemonic_key(key: str) -> bool:
+    return exact_key_form(key) in _MNEMONIC_KEYS
 
 
 def _is_secret_word(word: str, plural: bool) -> bool:
@@ -81,6 +104,8 @@ def _match_words(key: str, words: list[str], plural: bool) -> bool:
 
 def _evaluate(key: str) -> tuple[bool, bool, bool]:
     """(matches as a plural, matches as a singular, holds a count word): one split of the key."""
+    if exact_key_form(key) in _NEW_EXACT_KEYS:
+        return True, True, False
     words = split_key_words(key)
     has_count_word = any(word in _COUNT_WORDS for word in words)
     return _match_words(key, words, True), _match_words(key, words, False), has_count_word
@@ -101,13 +126,25 @@ def is_secret_key_name(key: str) -> bool:
 KeyVerdict = Literal["none", "string", "any"]
 
 
-def key_verdict(key: str) -> KeyVerdict:
+def key_verdict(key: str, value: object = None) -> KeyVerdict:
     """What a key makes of the values below it: `none`, `string` (strings only) or `any` (numbers too).
 
     A string under a `string` or `any` key is replaced; a number only under an `any` key (`pin`, `password`;
     not `max_tokens`, `prompt_tokens`). A key that was itself redacted is read without its placeholders.
+    A string under `seed` that exceeds the default text input limit gets `string` without probing it.
     """
+    return field_key_verdict(key, value, ALGORITHMS["sync"]["maxChars"])
+
+
+def field_key_verdict(key: str, value: object, seed_limit: int | None) -> KeyVerdict:
     text = " ".join(literal_segments(key)) if PLACEHOLDER_MARK in key else key
+    if len(text) == 4 and fold_lower(text) == "seed" and isinstance(value, str):
+        if seed_limit is not None and (
+            len(value) > seed_limit or (2 * len(value) > seed_limit and unit_length(value) > seed_limit)
+        ):
+            return "string"  # The public verdict cannot emit a size-limit marker; require masking instead.
+        if begins_with_bip39_words(value, seed_limit):
+            return "string"
     matches_plural, matches_singular, has_count_word = _evaluation(text)
     if not matches_plural:
         return "none"

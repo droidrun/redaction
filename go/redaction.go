@@ -18,7 +18,8 @@ const (
 	// Strict never returns text that was not scanned: a cap, a limit or an internal failure gives
 	// a placeholder. It is the zero value.
 	Strict Mode = iota
-	// Compat reproduces the TypeScript package v0.2.0 for the standard tier.
+	// Compat keeps prior standard-tier formats, with the shared placeholder guard and the
+	// added mnemonic and localized key rules (SPEC 9).
 	Compat
 )
 
@@ -158,10 +159,11 @@ func (r *recorder) result() Result {
 
 // scanMode says how a text or a leaf is scanned: which tier, and what a failure or a size limit does.
 type scanMode struct {
-	tier     Tier
-	strict   bool
-	pii      bool
-	maxChars int
+	tier         Tier
+	strict       bool
+	pii          bool
+	maxChars     int
+	preserveJSON bool
 }
 
 func (e *engine) scanMode(opts Options, lim limits) scanMode {
@@ -175,18 +177,43 @@ func (m scanMode) detect() detectOpts {
 
 // scan scans a text of units in the given mode and returns it with the hits spliced.
 func (e *engine) scan(units []uint16, mode scanMode, rec *recorder) []uint16 {
-	switch {
-	case mode.tier == TierFull && mode.strict:
-		return e.redactFullStrict(units, mode.detect(), rec)
-	case mode.tier == TierFull:
-		return e.redactFullCompat(units, mode.detect(), rec)
+	t := newText(units)
+	opts := mode.detect()
+	capHit := mode.tier == TierFull && mode.strict && len(units) > e.spec.algorithms.Full.ScanCap
+	var hits []hit
+	if mode.tier == TierFull {
+		var finished bool
+		hits, finished = e.tryDetect(func() []hit {
+			return e.detectFull(t, opts)
+		})
+		if !finished && !mode.strict {
+			hits, finished = e.tryDetect(func() []hit { return e.detect(t, opts) })
+		}
+		if !finished {
+			return e.errorText(rec)
+		}
+	} else {
+		hits = e.detect(t, opts)
 	}
-	return e.redactUnits(units, mode.detect(), rec)
-}
+	if capHit {
+		sizeLimit := e.spec.algorithms.RuleIDs.SizeLimit
+		hits = mergeHits(append(hits, hit{id: sizeLimit, start: e.spec.algorithms.Full.ScanCap, end: len(units)}))
+		rec.fail(sizeLimit)
+	}
+	if len(hits) == 0 {
+		return units
+	}
+	if mode.preserveJSON && !capHit {
+		if json := t.wholeJSON(e.scanJSON); json != nil {
+			out, safe := e.spliceJSONText(units, hits, json)
+			if !safe {
+				return decodeUTF8(string(appendString(nil, e.errorText(rec))))
+			}
+			rec.addHits(hits)
+			return out
+		}
+	}
 
-// redactUnits scans a text of units with the standard rules and returns it with the hits spliced.
-func (e *engine) redactUnits(units []uint16, opts detectOpts, rec *recorder) []uint16 {
-	hits := e.detect(newText(units), opts)
 	rec.addHits(hits)
 	return e.splice(units, hits)
 }
@@ -244,6 +271,7 @@ func (e *engine) redactText(s string, mode scanMode, rec *recorder) string {
 		rec.add(sizeLimit)
 		return e.placeholders.read(sizeLimit)
 	}
+	mode.preserveJSON = true
 	out := e.scan(units, mode, rec)
 	if len(rec.hits) == 0 && utf8.ValidString(s) {
 		return s

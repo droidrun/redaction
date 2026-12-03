@@ -33,6 +33,7 @@ const CASES: Array<[name: string, text: string, budgetMs: number]> = [
     ['password with 10000 backslashes', `password=${'\\'.repeat(10_000)}x`, 1000],
     ['ghp_ prefixes', 'ghp_'.repeat(20_000), 1000],
     ['eyJ prefixes', 'eyJ'.repeat(20_000), 1000],
+    ['repeated rejected numeric seed assignments', 'seed=1234 '.repeat(8_000), 1000],
     ['sk- prefixes', 'sk-'.repeat(20_000), 1000],
 ];
 

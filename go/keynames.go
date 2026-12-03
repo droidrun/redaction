@@ -24,6 +24,10 @@ type keyNames struct {
 	prefixWords  []string
 	passLastWord string
 	countWords   map[string]bool
+	localized    map[string]bool
+	aliasesTails map[string]bool
+	mnemonic     map[string]bool
+	exactMax     int
 	placeholders *placeholders
 }
 
@@ -38,6 +42,21 @@ func newKeyNames(keys *keysFile, found *placeholders) *keyNames {
 	for _, word := range keys.JoinedExtra {
 		joined[word] = true
 	}
+	tails := make(map[string]bool)
+	for _, key := range keys.LocalizedPasswords {
+		end := strings.LastIndexAny(key, " '’")
+		if end >= 0 {
+			// LastIndexAny returns the byte offset at the start of the separator.
+			key = strings.TrimLeft(key[end:], " '’")
+		}
+		tails[key] = true
+	}
+	exactMax := 0
+	for _, names := range [][]string{keys.LocalizedPasswords, keys.MnemonicKeys} {
+		for _, key := range names {
+			exactMax = max(exactMax, 2*len(decodeUTF8(key)))
+		}
+	}
 	return &keyNames{
 		sequences:    sequences,
 		exact:        toSet(keys.ExactKeys),
@@ -46,8 +65,52 @@ func newKeyNames(keys *keysFile, found *placeholders) *keyNames {
 		prefixWords:  keys.PrefixWords,
 		passLastWord: keys.PassLastWord,
 		countWords:   toSet(keys.CountWords),
+		localized:    toSet(keys.LocalizedPasswords),
+		aliasesTails: tails,
+		mnemonic:     toSet(keys.MnemonicKeys),
+		exactMax:     exactMax,
 		placeholders: found,
 	}
+}
+
+// exactKeyForm recognizes the NFC-equivalent forms that can match the pinned aliases (SPEC 6).
+// Their only canonical compositions are N + tilde, O + diaeresis, S + cedilla and I + dot above,
+// and the only relevant singleton is the Kelvin sign (canonically K). This is not a general NFC
+// normalizer; all other marks and letters that cannot occur in a matching name remain distinct.
+func (k *keyNames) exactKeyForm(key []uint16) string {
+	if len(key) > k.exactMax {
+		return ""
+	}
+	var form strings.Builder
+	form.Grow(len(key))
+	for i := 0; i < len(key); i++ {
+		unit := key[i]
+		if i+1 < len(key) {
+			mark := key[i+1]
+			switch {
+			case (unit == 'N' || unit == 'n') && mark == '\u0303':
+				unit, i = 'ñ', i+1
+			case (unit == 'O' || unit == 'o') && mark == '\u0308':
+				unit, i = 'ö', i+1
+			case (unit == 'S' || unit == 's') && mark == '\u0327':
+				unit, i = 'ş', i+1
+			case unit == 'I' && mark == '\u0307':
+				unit, i = 'i', i+1
+			}
+		}
+		switch {
+		case unit == 'İ':
+			unit = 'i'
+		case unit == 'K':
+			unit = 'k'
+		case unit == 'Ł' || unit == 'Ş':
+			unit++
+		case upperSet.has(unit) || ('А' <= unit && unit <= 'Я') || unit == 'Ñ' || unit == 'Ö':
+			unit += 32
+		}
+		form.WriteRune(rune(unit))
+	}
+	return form.String()
 }
 
 func toSet(words []string) map[string]bool {
@@ -191,7 +254,8 @@ func (k *keyNames) matchKey(key []uint16, plural bool) bool {
 }
 
 func (k *keyNames) isSecretKeyName(key []uint16) bool {
-	return k.matchKey(key, true)
+	form := k.exactKeyForm(key)
+	return k.localized[form] || k.mnemonic[form] || k.matchKey(key, true)
 }
 
 // redactedOpen is the text every placeholder starts with, the spec's `placeholder.open` without its
@@ -205,6 +269,10 @@ func (k *keyNames) keyVerdict(raw []uint16) Verdict {
 	if containsUnits(raw, redactedOpen) {
 		key = joinSegments(k.placeholders.literalSegments(newText(raw)))
 	}
+	form := k.exactKeyForm(key)
+	if k.localized[form] || k.mnemonic[form] {
+		return VerdictAny
+	}
 	if !k.matchKey(key, true) {
 		return VerdictNone
 	}
@@ -217,6 +285,14 @@ func (k *keyNames) keyVerdict(raw []uint16) Verdict {
 		}
 	}
 	return VerdictAny
+}
+
+// stringKeyVerdict applies the same value-aware seed rule to fields and JSON members.
+func (e *engine) stringKeyVerdict(key []uint16, length, maxPrefix int, unitAt func(int) uint16) Verdict {
+	if len(key) == 4 && foldString(key) == "seed" && e.mnemonic.beginsWithWords(length, maxPrefix, unitAt) {
+		return VerdictString
+	}
+	return e.keys.keyVerdict(key)
 }
 
 func joinSegments(segments [][]uint16) []uint16 {

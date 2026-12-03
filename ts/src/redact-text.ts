@@ -4,11 +4,13 @@
  * back to the deterministic rules (see `redactText`); it never passes a secret.
  */
 import { detectFullHits, withLegacyId } from './full-rules.js';
-import { applyHits, dedupeRanges, type Hit } from './hits.js';
+import { dedupeRanges, type Hit } from './hits.js';
 import type { RedactMode } from './mode.js';
 import { buildReadPlaceholder } from './placeholder.js';
 import { ALGORITHMS_SPEC } from './spec.js';
 import { detectSyncHits, scanFloor } from './sync-rules.js';
+import { spliceText } from './text-json.js';
+import { jsonScanFor, type JsonScan } from './json-tokens.js';
 
 export type { Hit };
 
@@ -35,7 +37,7 @@ export type RedactTextOpts = {
     /** Use the 0.1.1 placeholder `[REDACTED:<rule>:<last4>]` for matches of at least
      *  16 characters. Default: `[REDACTED:<rule>]`, which exposes nothing of the secret. */
     last4?: boolean;
-    /** Also redact emails, phone numbers, IP addresses and OTP codes in prose (the `pii` rule group of the
+    /** Also redact emails, card numbers, IBANs, phones, IP addresses and OTP codes in prose (the `pii` group of the
      *  spec). Default false. */
     pii?: boolean;
     /** Overrides the detector. */
@@ -60,8 +62,11 @@ function emitEvent(opts: RedactTextOpts, name: string, attrs: Record<string, unk
  * found; a text that long is reported as `redaction.scan.capped`.
  */
 export async function detectSecrets(text: string, opts: RedactTextOpts = {}): Promise<Hit[]> {
-    if (text.length < scanFloor(opts)) return [];
+    return detectSyncHits(text, opts, collectFull(text, opts));
+}
 
+function collectFull(text: string, opts: RedactTextOpts): Hit[] {
+    if (text.length < scanFloor(opts)) return [];
     const capped = text.length > MAX_TOTAL_SCAN_LEN;
     if (capped) {
         emitEvent(opts, 'redaction.scan.capped', {
@@ -70,8 +75,7 @@ export async function detectSecrets(text: string, opts: RedactTextOpts = {}): Pr
         });
     }
     const scanned = capped ? text.slice(0, MAX_TOTAL_SCAN_LEN) : text;
-    const detect = { mode: opts.mode, pii: opts.pii };
-    return dedupeRanges([...scanWindows(scanned).map(withLegacyId), ...detectSyncHits(text, detect)]);
+    return scanWindows(scanned).map(withLegacyId);
 }
 
 /** The full-tier rules over `text` (already capped), in windows when long. */
@@ -104,25 +108,26 @@ export async function redactText(
     opts: RedactTextOpts = {},
 ): Promise<{ text: string; hits: Hit[] }> {
     if (opts.mode === 'strict') return redactTextStrict(text, opts);
+    const scanJson = jsonScanFor(text);
     try {
-        const hits = opts.detect ? await opts.detect(text) : await detectSecrets(text, opts);
-        if (hits.length === 0) return { text, hits: [] };
-        return { text: applyHits(text, hits, opts.last4 === true), hits };
+        const custom = await opts.detect?.(text);
+        if (opts.detect && !Array.isArray(custom)) throw new TypeError('Detector must return hits');
+        const full = custom ? [] : collectFull(text, opts);
+        return spliceText(text, custom ?? detectSyncHits(text, opts, full, scanJson), scanJson, opts.last4 === true);
     } catch (err) {
         // Deliberately omit err.message — see doc comment above.
         emitEvent(opts, 'redaction.detect.failed', {
             errorName: err instanceof Error ? err.constructor.name : typeof err,
         });
-        return degradedRedaction(text, opts);
+        return degradedRedaction(text, opts, scanJson);
     }
 }
 
 /** The scanners failed: the deterministic rules still run, and if they fail too
  *  the text is replaced. A scan failure never lets a secret through. */
-function degradedRedaction(text: string, opts: RedactTextOpts): { text: string; hits: Hit[] } {
+function degradedRedaction(text: string, opts: RedactTextOpts, scanJson: JsonScan): { text: string; hits: Hit[] } {
     try {
-        const hits = detectSyncHits(text, { pii: opts.pii });
-        return { text: applyHits(text, hits), hits };
+        return spliceText(text, detectSyncHits(text, { pii: opts.pii }, [], scanJson), scanJson);
     } catch {
         const hit: Hit = { ruleId: ERROR_RULE_ID, range: [0, 0] };
         return { text: buildReadPlaceholder(ERROR_RULE_ID), hits: [hit] };
@@ -141,14 +146,17 @@ async function redactTextStrict(text: string, opts: RedactTextOpts): Promise<{ t
         };
     }
     try {
-        const found = opts.detect ? await opts.detect(text) : await detectSecrets(text, opts);
+        const custom = await opts.detect?.(text);
+        if (opts.detect && !Array.isArray(custom)) throw new TypeError('Detector must return hits');
+        const full = custom ? [] : collectFull(text, opts);
         const rest: Hit[] = [];
         if (text.length > MAX_TOTAL_SCAN_LEN) {
             rest.push({ ruleId: sizeLimit, range: [MAX_TOTAL_SCAN_LEN, text.length] });
         }
-        const hits = dedupeRanges([...found, ...rest]);
-        if (hits.length === 0) return { text, hits: [] };
-        return { text: applyHits(text, hits), hits };
+        const scanJson = jsonScanFor(text);
+        return spliceText(text, dedupeRanges([
+            ...(custom ?? detectSyncHits(text, opts, full, scanJson)), ...rest,
+        ]), scanJson);
     } catch (err) {
         emitEvent(opts, 'redaction.detect.failed', {
             errorName: err instanceof Error ? err.constructor.name : typeof err,

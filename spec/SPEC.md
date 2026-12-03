@@ -10,7 +10,7 @@ vectors alone, without reading the TypeScript.
 Words in capitals (MUST, MUST NOT, MAY) are used in the RFC 2119 sense.
 
 Contents: 1 Scope and units, 2 Portable grammar, 3 Spec files and macros, 4 Detection (4.1 to 4.10 standard
-tier, 4.11 to 4.17 full tier, 4.18 to 4.22 strict pairs and the `pii` group), 5 Shared algorithms, 6 Key names, 7 Placeholders, hits and splicing, 8 JSON
+tier, 4.11 to 4.17 full tier, 4.18 strict pairs, 4.19 to 4.24 the `pii` group, 4.25 mnemonics), 5 Shared algorithms, 6 Key names, 7 Placeholders, hits and splicing, 8 JSON
 contract, 9 Tiers and modes, 10 ReDoS rules, 11 Metadata, 12 Spec integrity, 13 TypeScript extensions,
 14 Conformance vectors, 15 Known portability risks.
 
@@ -85,7 +85,7 @@ The linter checks **every** regex-bearing field of a rule, found by name: `patte
 hold exactly one character class; `id`,
 `kind`, `lead`, `leads`, `separator`, `footerMarker`, `requireLiteral`, `lit`, `alt`, `tails`, `magic`,
 `ignoreEquals`, `userIgnoreContains`, `passwordIgnoreContains`, `passwordIgnoreEquals`, `stripLiteral`,
-`newline`, `dash`, `underscore`, `check`, `plainWords`, `queryOnlyKeys`, `mode`, `ignoreSuffixes`, `ignoreAfterWords`,
+`newline`, `dash`, `underscore`, `check`, `plainWords`, `queryOnlyKeys`, `mode`, `ignoreSuffixes`, `ignoreAfterWords`, `ignoreAfterLabels`,
 `schemeWords`, `schemeKeys` are literal text. The check looks into
 nested objects and lists (the `parts` of a token). A string field with another name is an error, so a new field
 cannot escape the checks.
@@ -118,7 +118,7 @@ refuse to load. `spec/schema/*.schema.json` are JSON Schemas for the files.
 - `pipeline`: the ordered rule list of the standard tier in `compat` mode (sections 4.1 to 4.10); it is the v0.2.0
   contract and holds no rule of `strict` or `pii`.
 - `strict`: the edits that turn the `pipeline` into the rule list of `strict` mode, a list of objects (section 4.10).
-- `pii`: the ordered rules of the opt-in `pii` group (sections 4.19 to 4.22).
+- `pii`: the ordered rules of the opt-in `pii` group (sections 4.19 to 4.24).
 - `full`: the ordered rule list of the full tier, the ported secretlint preset (sections 4.11 to 4.17).
 
 **Expansion.** Every string that is a pattern or a class is expanded before use: each `{{NAME}}`
@@ -147,13 +147,16 @@ of section 5.6); they are named where they are used.
 
 ## 4. Detection
 
-Sections 4.1 to 4.10 and 4.18 are the standard tier (4.18 only in `strict`), 4.11 to 4.17 the full tier, 4.19 to
-4.22 the opt-in `pii` group. `detect(text, mode, pii)` returns the merged hits of the standard tier, with `mode` (`compat` or `strict`,
-section 9) and `pii` (boolean, default false, section 9.5).
+Sections 4.1 to 4.10 and 4.25 define the standard tier, plus 4.18 in `strict`. Sections 4.11 to 4.17 define the full tier;
+4.19 to 4.24 define the opt-in `pii` group. `detect(text, mode, pii)` returns the merged hits of the standard tier,
+with `mode` (`compat` or `strict`, section 9) and `pii` (boolean, default false, section 9.5).
 
 1. Let `hits` be empty. For each rule of the rule list of `mode` (4.10) in order, then, when `pii` is true, for each rule
    of `pii` in order, run the rule kind below on the whole text. It returns ranges in the order given by its kind.
    Append `(rule.id, start, end)` for each range to `hits`. Several entries may share an id.
+   Drop PII `phone` and `card` hits that overlap an IBAN-shaped range as specified in 4.24; do not drop standard or full-tier hits.
+   For mnemonic word runs, use the other selected ranges as boundaries (4.25), including PII and, in full-tier
+   detection, full-tier hits. This does not change hit precedence on equal starts.
 2. Return `merge(hits)` (section 7).
 
 In `compat` without `pii` the rules never see a text shorter than `text.minScanLength` (8): `redact` returns it
@@ -170,8 +173,8 @@ Rule kinds. `P` is the expanded pattern text; `scan(P)` is the global search of 
 ### 4.1 `regex`
 
 Fields: `pattern`, optional `group` (default 0), `notBefore`, `notAfter`, `requireClass`,
-`requireLiteral`, `dropPlaceholder`, `ignoreEquals`, `ignoreStatusWords`, `ignoreSuffixes`, `ignoreAfterWords` with `afterGapClass`,
-`ignoreBeforeClass`, `ignoreAfterClass`, `check` with `minColons`.
+`requireLiteral`, `dropPlaceholder`, `ignoreEquals`, `ignoreStatusWords`, `ignoreSuffixes`, `ignoreAfterWords` with `afterGapClass`, `ignoreAfterLabels`,
+`ignoreBeforeClass`, `ignoreAfterClass`, `numericEdges`, `ignoreDate`, `check` with `minColons`.
 
 1. Find matches of `pattern` left to right. The candidate range is the whole match, or the span of
    capture group `group`.
@@ -186,9 +189,12 @@ Fields: `pattern`, optional `group` (default 0), `notBefore`, `notAfter`, `requi
    sensitive); `ignoreStatusWords`: `lower(candidate)` is not in `rules.json`'s shared `statusWords` list (4.18);
    `ignoreSuffixes`: `lower(candidate)` does not end with one of the listed literals (the file
    extensions after the host of an email); `ignoreAfterWords`: the **word before the match** (below) is not one of
-   the listed words; `ignoreBeforeClass` / `ignoreAfterClass`: the unit before the **whole match** is not in the class,
+   the listed words; `ignoreAfterLabels`: skip up to 64 ASCII space, tab, colon, equals or hash units before
+   the whole match. Reject if a listed label (one or more words) ends there (ASCII case-insensitive, literal internal
+   spaces, preceded by start of text or a non-`[A-Za-z0-9_]` unit); `ignoreBeforeClass` / `ignoreAfterClass`: the unit before the **whole match** is not in the class,
    and the unit after it is not in the class (the match is not a piece of something longer; unlike `notBefore` and
-   `notAfter` they apply to a pattern of any length, and a dropped match is consumed); `check`: the named check of 5.8 accepts the candidate (`minColons` is its argument). An unknown
+   `notAfter` they apply to a pattern of any length, and a dropped match is consumed); `numericEdges` and `ignoreDate`: apply the numeric fragment and date guards of 5.9; `check`: the named check of 5.8 or 5.9 accepts
+   the candidate (`minColons` is the IPv6 argument). An unknown
    `check` name stops the package at load time. A candidate that fails a filter is dropped (the search is not
    restarted: the match was consumed).
 
@@ -386,10 +392,12 @@ After the scan drop ranges that are empty or an `isPlaceholderValue` (`dropPlace
 keep the first rule's id (section 7): `jwt`, `gcp-api-key`, `xai-api-key`, `platform-token`,
 `platform-key`, `github`, `aws`, `slack`, `stripe`, `private-key`, `openai`, `url-credentials`,
 `cookie`, `auth-header`, then `generic-keyword` (keyword pairs, quoted pairs, unquoted pairs in
-that order), then `key-context` (query values).
+that order), then `key-context` (query values), then `mnemonic` (4.25).
 
-**The rule list of a mode.** The list of `compat` is `pipeline`, with every field as written (the v0.2.0 contract,
-section 9). The list of `strict` is built from it by the edits of `rules.json` `strict`, applied in order. An edit is an
+**The rule list of a mode.** `pipeline` must contain exactly one rule of kind `mnemonic`. Select it by kind,
+prepare it once for both modes, and give it the precedence listed above regardless of its position in `pipeline`.
+Run it with the other selected ranges as specified in 4.25. For the other rules, `compat` uses `pipeline` as
+written (section 9) and `strict` applies the edits in `rules.json` `strict`, in order. An edit is an
 object with `id` and/or `kind`: it matches every entry of the list whose `id` and `kind` equal those given (the
 list as the earlier edits left it); an edit that matches no entry stops the package at load time, and `tools/lint-spec`
 checks it. An edit has `set` (an object whose fields replace the fields of every matched entry) or `add` (a rule
@@ -618,11 +626,22 @@ Scan `label` from position 0. For each match `m` (start `ms`, end `from`):
    at `from`, the start of the value, so that a pair inside the value (`auth: password: hunter2`, `Cookie: secret="x"`)
    is found too: its own range is inside or next to the outer one and the merge unions them.
 
+Localized password names (section 6) are recognized by strict `key-pairs`. Locate the key as above using
+`keyChar`, which includes the supported Latin/Cyrillic characters and combining marks. Try the alias lookup only
+if the initial key token, normalized as in section 6, equals the last component of an alias split on ASCII
+space, `'`, or `’`. If the closing quote has any immediately preceding backslashes, skip the alias lookup.
+Otherwise, for a quoted key, look left to the nearest identical quote, stopping at a line break or after
+`keyMax` content units. Compare all the content between the quotes, never a suffix of it. For an unquoted key,
+try starts from the initial token start back through `keyMax` units before the key end. A start must be at the
+start of text or preceded by a unit outside `keyChar` that is neither `'` nor `’`. Take the longest exact
+normalized alias; internal spaces and apostrophes must match. If alias lookup fails, do not classify the
+initial token as an alias on its own. This lookback leaves the scanned text and its offsets unchanged.
+
 ### 4.19 The `pii` group and `email`
 
-The opt-in group of section 9.5: the rules of `pii`, run after the rules of the mode, in this order: `email`, `phone`,
-`ip`, `otp`. They are `regex` rules (4.1) with the filters of 4.1; placeholders are `[REDACTED:email]`,
-`[REDACTED:phone]`, `[REDACTED:ip]`, `[REDACTED:otp]` (section 7). Their hits go into the same merge as the secret rules:
+The opt-in group of section 9.5: the rules of `pii`, run after the rules of the mode, in this order: `email`, `iban`,
+`card`, `phone`, `ip`, `otp`. Except for `iban` (4.24), they are `regex` rules with the filters of 4.1. Their hits
+use those ids in placeholders and go into the same merge as the secret rules:
 where a PII range touches a secret range the group keeps the id of the earlier start (so `https://u:pass@host.example`
 with the option on becomes `https://u:[REDACTED:url-credentials]`, the host included: the email rule covers
 `pass@host.example`).
@@ -656,8 +675,22 @@ The five original patterns (1–5) scan without extensions, independently of the
 extension-aware match overlaps a second phone number, both ranges are merged (section 7), so the tail of the
 second number does not remain visible.
 
-A run of digits **without a separator** and without a `+` is never a number (`Request ID 1234567890`,
-`/devices/1234567890`), nor are dates and times (`2026-11-19 10:00:59`), nor versions (`v0.3.0`).
+Three additional entries scan before the five original patterns:
+
+- International `00`, a nonzero digit, and 7–14 more digits. A single space, dot or hyphen may precede
+  each of the additional digits; the `00` and first digit must be contiguous. This checks the E.164 length,
+  not country-code allocation. The optional `PHONE_EXT` applies.
+- German landline: `030`, `040`, `069`, `089`, or a regional prefix of 4–5 digits (the explicit alternatives
+  in the rule), a single space or hyphen,
+  then 6–9 contiguous subscriber digits starting nonzero. This is a conservative shape, not an area-code registry.
+- German mobile: `015` and one digit, or `016`/`017` and one digit, a single space or hyphen, then 7–8 contiguous
+  subscriber digits. Both German entries also accept `PHONE_EXT`.
+
+These three entries use `numericEdges: run` and the preceding-word exclusions in `rules.json` (`order`, `invoice`,
+`version`, `build`, `timestamp`, `port`). The international `00` entry also excludes the explicit labels
+`device id` and `device ids` (`ignoreAfterLabels`, 4.1); the label must precede the candidate directly, not just
+the first item in a list. Compact national numbers are still not found. Dates, times and
+versions such as `2026-11-19 10:00:59` and `v0.3.0` are not new phone forms.
 
 ### 4.21 `ip`
 
@@ -666,7 +699,7 @@ The range is the address only (a port stays: `192.0.2.123:8080` gives `[REDACTED
 1. **IPv4**, RFC 791 dotted quad: four decimal octets 0 to 255 without leading zeros between word
    boundaries, and `ignoreAfterWords` `v`, `version`, `build`, `android`, `ios`, `firmware`, `sdk`, `os`, `kernel` with `afterGapClass` of whitespace, `:` and
    `=`: a version context keeps the text (`version 1.2.3.4`, `android 14.0.0.1`). `v1.2.3.4` has no word boundary and
-   `999.1.1.1` no octet, so neither matches.
+   `999.1.1.1` no octet, so neither matches. The IPv4 wildcard bind address `0.0.0.0` stays.
 2. **IPv6, bare**: a run of 4 to 45 units of `[0-9A-Fa-f:]` that ends with a hexadecimal digit or with `::`, whose
    neighbours are not part of something longer (`ignoreBeforeClass` `[0-9A-Za-z_:]`, `ignoreAfterClass` `[0-9A-Za-z_]`: a
    colon before the run is part of it, so `::ffff:abcd:1234` and `2001:db8:1::` are whole), and that passes the check
@@ -678,13 +711,19 @@ The range is the address only (a port stays: `192.0.2.123:8080` gives `[REDACTED
 4. **Bare unique-local IPv6**: for `fc00::/7`, permit two colons as in `fdab::` and `fdab::cafe`.
    Validate the complete candidate and reject pieces of identifiers or bracketed addresses.
 
-The standards are RFC 4291 section 2.2 (text forms) and RFC 5952. A zone id (`%eth0`) and an IPv4 tail
-(`::ffff:1.2.3.4`) are not part of the IPv6 forms; the IPv4 tail is found by the IPv4 entry.
+5. **IPv6 with a zone**: the separate entry before IPv4 requires `::` or a word boundary and 1–4 hex digits
+   followed by `:`; then up to 38 hex/colon units, `%`, and 1–64 zone units (ASCII letters, digits, `_`, `~`, `-`, and `.` only between other zone units). The `ipv6-zone` check splits at the first
+   `%` and validates the address part using `ipv6` with `minColons: 2`. The zone is included verbatim (also URI `%25`
+   spelling, without percent decoding); brackets and a following `:port` stay. The entry rejects pieces of larger
+   identifiers according to its edge classes. An IPv4 tail (`::ffff:1.2.3.4`) is still not part of IPv6; the IPv4
+   entry may find the dotted quad.
+
+The IPv6 standards are RFC 4291 section 2.2 (text forms), RFC 5952, and RFC 4007 (zone IDs).
 
 ### 4.22 `otp`
 
-The standards are RFC 4226 and RFC 6238 (codes of 6 to 8 digits). The range is the digits (`group` 1); the noun stays.
-Four entries:
+The standards are RFC 4226 and RFC 6238 (codes of 6 to 8 digits). The range is capture group 1; the noun stays.
+The original four entries:
 
 1. **An explicit noun**, 4 to 8 digits: the macro `OTP_NOUN` (`OTP`, `OTP code`, `passcode`, `verification code`,
    `security code`, `confirmation code`, `auth code`, `authentication code`, `login code`, `MFA code`, `2FA code`,
@@ -698,11 +737,129 @@ Four entries:
 3. **Additional compact forms**, 4 to 8 digits after an explicit noun joined by `was`, or after bare `2FA` with
    either join. Reject a match followed by a digit or hyphen, so `OTP was 2026-2027` and `2FA: 2026-2027` stay.
 4. **The bare noun `code`**, 6 to 8 digits with either join (`your code is 123456`; `your code is 4821` stays), unless the word before it
-   (4.1) is `error`, `exit`, `status`, `response`, `postal`, `zip`, `area` or `country` (`ignoreAfterWords`, `afterGapClass`
-   whitespace): `error code 123456`, `exit code 1370`, `response code 200000`, `postal code 941031` stay.
+   (4.1) is `error`, `exit`, `status`, `response`, `postal`, `zip`, `area`, `country`, `invoice`, `order`,
+   `promo`, `version` or `model`
+   (`ignoreAfterWords`, `afterGapClass` whitespace), or it follows `http error` (`ignoreAfterLabels`). For example,
+   `HTTP error: Code: 482913`, `Invoice code: 482913` and `Order code: 482913` stay.
 
-The digits end at a word boundary: a longer run is not a code. Numbers under a key (`max_tokens: 5`, `port 8080`) are not
-OTP codes; a code under a key such as `otp` is the JSON key rule's business (section 6), with or without the option.
+The additional entries use `numericEdges: code` (5.9) and the literal bounded contexts in `rules.json`:
+
+- `Your code:` (the colon is required for 4–5 digits), or `code` after a listed brand, with optional `Your`.
+  The brand entry uses the existing join. Spanish `código de verificación` accepts `es` in its join.
+- Bare `Code:` may precede 4–8 uppercase ASCII letters/digits, with at least two of each. Letter prefixes
+  followed only by digits, such as `ERR42` or `ARM64`, stay visible. The preceding labels `error`, `exception`
+  and `fehler` also suppress this rule, even
+  when separated from `Code:` by a colon (`ignoreAfterLabels`, 4.1). The prior-word denylist
+  excludes error/status, postal/area, order/invoice, promo/version/model labels, and weak prose contexts such as
+  `see code` and `source code`. The promo/version/model exclusions also apply to bare numeric codes, not explicit OTP labels.
+- An explicit OTP label and join followed by an existing standard/legacy marker may have a code glued to the
+  marker. Only the trailing code is masked. The marker form caps the id at 128 units and its optional suffix at 4.
+- A code before `is your` + explicit noun (with optional listed brand), or `is your` + listed brand + `code`;
+  the statically listed German, French, and Spanish equivalents also work. This entry includes an optional
+  `G-` or `g-` in the capture; an SMS marker such as `<#> ` is outside the match and stays visible.
+  `Use <code> to sign in` is a separate explicit instruction form; the service need not be named.
+
+Unless noted otherwise, extended codes are 4–8 digits or two three-digit groups joined by one space or hyphen.
+All matches end on a word boundary on their value or following phrase. All OTP entries exclude calendar-shaped numbers (5.9).
+Bare digits and ordinary error/status
+codes are not OTPs. A code under a parsed `otp` key is the key rule's business, with or without `pii` (section 6).
+
+### 4.23 `card`
+
+A bare candidate has 13–19 ASCII digits, starts with `[2-6]`, and may have one ASCII space or hyphen between digits.
+The lead-digit restriction avoids treating some timestamps and identifiers as cards; it does not validate issuers.
+Use `numericEdges: run`, the preceding-word exclusions (including `imei`, `id` and `trace`), and the `luhn`
+check (5.9). Only the candidate is masked. Card numbers are financial PII, so this is opt-in like other bare identifiers.
+
+### 4.24 `iban`
+
+Use the ISO 13616 country lengths pinned in `algorithms.json` (`ibanLengths`; codes and lengths from the
+[IBAN registry](https://www.swift.com/standards/data-standards/iban-international-bank-account-number) as of May 2026).
+Scan the `iban` rule's four-unit lead: ASCII word boundary, two ASCII letters and two
+ASCII digits. The unit before the lead cannot be `-` or `.`. Uppercase the two ASCII letters to look up the exact
+compact length `n`; if there is none, skip this lead. If the next unit is ASCII space or hyphen, require exactly
+one of that same separator before each successive group of four alphanumeric units (the final group may be
+shorter, according to `n`).
+Otherwise consume `n - 4` contiguous ASCII alphanumeric units. Require end of text or a unit outside `[A-Za-z0-9_]` after
+the last unit. After each lead, resume immediately after its four units, regardless of checksum: a valid IBAN
+can start inside another envelope, even one that is also valid. Merge overlapping valid hits (section 7).
+These are bounded reads (at most 34 alphanumerics plus seven separators before the
+last group, or eight with a one/two-unit final group). Uppercase ASCII letters and remove the grouping separators;
+move the first four compact units to the end. Feed digits as themselves and letters `A`–`Z` as `10`–`35` (two
+base-10 digits) into a running mod-97 remainder, initially zero. Report an `iban` hit for the full range only
+when the original two check digits are in `02`–`98` and the remainder is 1. This does not validate national BBANs.
+
+Every structurally shaped range, whether or not it passes mod-97, excludes overlapping `phone` and `card` hits
+from the **PII rule group only**, before merging. This prevents a broken checksum from turning an IBAN into
+partial phone/card redaction. Scan phone and card rules separately in the nonempty text segments outside
+validated IBANs, as if each segment were its own text; translate ranges back to the original offsets. In
+particular, digits at the end of a validated IBAN do not count as part of the numeric run following it.
+The numeric guard still applies within each segment. Reject remaining hits that overlap any envelope, even
+one with a bad checksum. Envelopes can overlap; in ascending start order discard envelopes ending at or before
+the current hit's start, and reject if the first remaining envelope starts before the hit's end. This is a
+linear sweep over ascending hits per rule.
+
+### 4.25 `mnemonic`
+
+A mnemonic is a credential, not ordinary PII; both entries of this rule run in the standard tier in both modes.
+First scan `label` left to right with its `ignoreBeforeClass` guard. The complete bare or quoted label
+(`mnemonic`, `mnemonic phrase`, `recovery phrase`, `seed phrase`, or `seed`) is ASCII-case-insensitive.
+Two-word labels admit a single space, underscore, hyphen or no separator (`seedPhrase`, `seed_phrase`,
+`seed-phrase`). After the label, match horizontal space, `=>`, `:=`, `:` or `=`, further horizontal space,
+and an optional opening single/double quote. The value starts after the match. A label immediately after `?` or
+`&` is in query context; do not cross the next `&` or `#` in that context. The line ends at CR/LF/U+2028/U+2029.
+Preserve contiguous placeholders at the start. For `seed` alone, also skip selected ranges that begin at the
+current value start and end on the same line. After skipping, reject immediately at `,`, `}`, `]`, `;` or
+end of text. Other rules still win overlapping hits as in section 7. Spaces before the first masked word
+are not included, even when they separate it from a selected range.
+
+Plain separators are space, tab, comma, semicolon and the literal escapes `\t`, `\n`, `\r`.
+A word is a maximal run of pinned Unicode letters, with ASCII apostrophes only between letters.
+Look up whole words in `mnemonic.words` after spec case fold.
+
+1. **Keyed value.** Mask the whole first ordinary value, even if it begins with a BIP39 word.
+   Stop before structural gaps (`" ' \ [ ] ( ) { }`), comma, semicolon, a following assignment,
+   or the line/query limit. The first bare atom can contain `:` or `=` (for example a URL).
+   Preserve terminal punctuation after a bare BIP39 phrase. For a confirmed initial keyed
+   quote, mask all nonblank content without the delimiters or trailing backslash run. If that
+   value is empty, emit no keyed hit but still run the extension from there. In validated JSON,
+   a captured closing quote is not a value opener. Keep bare numeric, object, boolean and
+   null values of JSON-shaped mnemonic keys. Exact `seed` still requires three accepted
+   BIP39 words total, counting words in the first quoted value and in the extension.
+2. **Extension.** From the end of the first value, or from the value start for a wrapped list,
+   skip plain separators and `" ' \ [ ] ( ) { }`. Accept BIP39 words one at a time; stop at
+   the first nonword, unsupported continuation, placeholder, following key, or line/query limit.
+   Do not pair quotes or roll back words. Stop at lowercase `true`/`false` only if the whole
+   input is valid JSON and the shared JSON token scanner (§9.1) identifies the word as a bare
+   boolean literal. In JSON strings or non-JSON text, test these words for BIP39 membership
+   like any other word.
+3. **Following keys win.** After a word, skip only space, tab, CR/LF/U+2028/U+2029, `"`, `'`, `\`,
+   `]`, `.`, `!`, `?`; stop before the word if `:` or `=` follows. Do not skip field-separating
+   commas. In validated JSON, recognize following keys structurally: the complete string token
+   followed by JSON whitespace and `:` is a key, including escaped quotes and literal U+2028.
+   In raw text, stop before a recognized attached compound key or quoted key followed by an
+   assignment. Bound heuristic lookahead or cache inspected suffixes so total work is linear.
+4. **Output.** Merge adjacent accepted ranges only across plain separators. Preserve every
+   structural gap. Resume at the last masked range or at the end of the label match if no hit.
+   Cache line/query bounds and blank selected/keyed ranges before detecting unlabelled runs.
+
+The strict generic `key-pairs` entry leaves these exact mnemonic labels to this rule.
+
+Then use `pattern` to tokenize maximal ASCII identifier runs, treating units covered by keyed mnemonic hits or
+other selected hits as neither token nor gap units. A token qualifies when its ASCII-lowercased form
+is in `algorithms.json` → `mnemonic.words`, the BIP39 English wordlist. Adjacent qualifying tokens separated by
+one or more `gapClass` units (space or tab, never a line break) form a run. For each **maximal** run whose count
+is one of `mnemonic.counts` (12, 15, 18, 21, 24), report the whole run even if its checksum is invalid. For a run
+whose count is not supported but exceeds the shortest supported length, evaluate every contiguous window of
+each supported length that fits. For a window of `n` words, concatenate their zero-based wordlist indices as
+11-bit unsigned integers, most significant bit first. The first `11*n - n/3` bits are entropy bytes, and the
+last `n/3` bits must equal the first `n/3` bits of SHA-256 of those entropy bytes. Emit only checksum-valid
+windows, from the first token start to the last token end, without surrounding punctuation or space. There are
+at most five bounded windows per word, so the scan is linear. Keep keyed hits first on equal starts and otherwise
+use the usual merge (section 7). The unconditional labels use the ordinary parsed JSON key verdict (section 6),
+which propagates into array items. The exact ASCII-case-insensitive `seed` key gets a string-only verdict when
+its string value starts with at least three complete BIP39 tokens, after optional space, tab or line ends and
+with `MNEMONIC_LIST_GAP` or line ends between tokens. Quotes and brackets are gaps, not paired items.
 
 ## 5. Shared algorithms
 
@@ -821,6 +978,22 @@ digits. Two parts: each side is empty (no groups) or a list of groups separated 
 digits (so `:::` or a leading single colon is false); true when the groups of both sides together are fewer than 8
 (`::` stands for at least one group of zeros, RFC 4291).
 
+### 5.9 Numeric candidate filters
+
+- `luhn`: remove spaces and hyphens. Starting at the rightmost digit, add each digit, doubling every second
+  digit and subtracting 9 from doubles over 9. The sum must be divisible by 10.
+- `otp-alphanumeric`: an uppercase alphanumeric candidate contains at least two ASCII letters and two ASCII digits, and does not match `^[A-Za-z]{2,}[0-9]+$`.
+- `numericEdges: run`: before the **range**, reject a preceding `+`, `-`, or `.`, or a single ASCII space with
+  an ASCII digit before it. After the range, reject any one of space, hyphen or dot followed immediately by a digit.
+  When a phone match includes an extension, its range includes the extension for this guard.
+- `ignoreDate`: for this test only, remove an initial `G-` or `g-` from the capture, if present. Any SMS marker
+  outside the capture (such as `<#> `) is irrelevant. Reject if the resulting text is exactly `YYYYMMDD`, or
+  if it is exactly `YYYY` and the six units immediately after the original capture are `-MM-DD`, `/MM/DD` or
+  `.MM.DD`. `YYYY` is 1900–2099, `MM` is 01–12, and `DD` is 01–31 (no month/day interaction). This test
+  does not alter the capture or its edges: a non-date OTP still masks the in-capture prefix.
+- `numericEdges: code`: at either edge of the **capture** (not the whole context match), reject any adjacent
+  `-`, `.`, `/` or `:` with an ASCII digit on the other side. Trailing punctuation not followed by a digit stays.
+
 ## 6. Key names
 
 Which object keys name a secret. One predicate for every walker. Data: `keys.json`.
@@ -844,6 +1017,13 @@ words, its words concatenated, plus `joinedExtra`.
 
 `matchKey(key, plural)`:
 
+0. For the new exact names only, skip this step if the key exceeds twice the longest name in
+   `localizedPasswords` or `mnemonicKeys` (in UTF-16 units). Each character of the pinned aliases has at
+   most two units in canonical decomposition, including uppercase `İ` that maps to `i`. A longer key
+   cannot match; do not normalize it, because canonical ordering of long combining-mark runs can be quadratic.
+   Otherwise take `NFC(key)`, lower-case ASCII `A–Z`, `Ñ`, `Ł`, `Ş`, `Ö`, and Cyrillic `А–Я`,
+   and map `İ` to `i`. Compare against `localizedPasswords` and `mnemonicKeys` as exact, singular names. No whitespace or punctuation is removed,
+   and the original key is never changed. Existing ASCII word/compact rules are unchanged.
 1. `compact` = `key` lower-cased (the `lower` of section 3, plus U+0130 `İ` mapped to `i`) with every
    unit outside `a-z 0-9` removed. If `compact` is in `exactKeys`, true.
 2. `w = words(key)`. If the last word equals `passLastWord` (`pass`), true.
@@ -876,7 +1056,10 @@ keys are walked.
 `string`, `any`) is the value-shape rule behind `max_tokens` staying visible while `pin` and `password` numbers
 are replaced; a caller that redacts structured data of its own (headers, form fields) needs it, so a language
 MUST NOT hide it behind the JSON walker. Names follow the language (`keyVerdict`, `key_verdict`, `KeyVerdict`);
-the results are the strings `none`, `string`, `any`.
+the results are the strings `none`, `string`, `any`. These name-only APIs do not infer a verdict from the value.
+A field API that redacts by key and value (such as Go's `RedactField`) uses the same value-aware `seed`
+verdict as the JSON walker (4.25): a string with at least three leading BIP39 words gets `string`, whereas
+an ordinary or numeric seed does not get a verdict from its key.
 
 ## 7. Placeholders, hits and splicing
 
@@ -998,9 +1181,10 @@ mode and the boolean option `pii` (default false, 9.5).
 
 **Modes**:
 
-- `compat` (TypeScript default). The rule list is the `compat` list of 4.10. With `pii` off, output follows v0.2.0
-  (pinned by the golden corpus) except when the shared placeholder guard in 4.6 preserves a closing brace:
-  `{"token":[REDACTED:github]}` stays unchanged. The standard tier fails closed. The full tier fails
+- `compat` (TypeScript default). The rule list is the `compat` list of 4.10. With `pii` off, prior formats retain
+  their v0.2.0 outputs (pinned by the golden corpus), except for the shared placeholder guard in 4.6:
+  `{"token":[REDACTED:github]}` stays unchanged. Mnemonics (4.25) and the exact localized names of section 6 add
+  coverage in this mode too. The standard tier fails closed. The full tier fails
   open: when its rules fail it falls back to the standard rules, and a text beyond the scan cap is
   scanned by the standard rules only.
 - `strict` (Python and Go default; an option in TypeScript). **No path returns text that was not scanned.**
@@ -1016,7 +1200,12 @@ mode and the boolean option `pii` (default false, 9.5).
 1. If `length > maxChars` (default `sync.maxChars`, 4,000,000): return `[REDACTED:size-limit]` with the hit
    `(size-limit, 0, length)`.
 2. If `length < 8` in `compat` without `pii`: return the text and no hits (in `strict`, and with `pii`, the text is scanned).
-3. `hits = detect(text, mode, pii)`; return `splice(text, hits)` and `hits` (already merged).
+3. Detect once and splice once. If no hits, return unchanged. If the whole source is valid JSON,
+   splice ranges inside one string as JSON-escaped content, without splitting any escape. Splice a
+   hit covering exactly one bare JSON number, `true`, `false`, or `null` as a JSON string containing
+   its marker. Preserve original hit ranges. If a hit crosses token boundaries or splits a string
+   escape, return the JSON string `"[REDACTED:error]"` with the single full-source `error` hit.
+   Size-limit results are unchanged. Invalid JSON source uses the ordinary text splice.
 4. An unexpected failure at any point (both modes): return `[REDACTED:redaction-failed]` and the hit
    `(redaction-failed, 0, 0)`.
 
@@ -1076,7 +1265,7 @@ Everything else (order, verdicts, number handling, key redaction) is as in 9.2.
 ### 9.4 Full tier
 
 - `compat`: text: `detect` is the full-tier rules over the first `scanCap` units (windowed) plus `detect`
-  over the whole text, merged (4.17); splice. A detector failure emits the event `redaction.detect.failed` with the
+  over the whole text, merged (4.17); apply the JSON safety net in 9.1 when splicing. A detector failure emits the event `redaction.detect.failed` with the
   error class only, then returns the result of `detect` alone, or `[REDACTED:error]` with the hit `(error,
   0, 0)` if that fails too. JSON: each string leaf is a text of this kind; **keys are scanned with the full tier's `detect`
   (4.17, no windows: a key has at most `sync.maxKeyChars` units), not only the standard rules** (decided
@@ -1094,9 +1283,9 @@ Everything else (order, verdicts, number handling, key redaction) is as in 9.2.
 ### 9.5 The `pii` option
 
 `pii` (boolean, default false) is an option of every entry point, both tiers and both modes. When it is true, `detect`
-(4.) runs the rules of `pii` (4.19 to 4.22) after the rules of the mode, and everything else is as without it: the
+(4.) runs the rules of `pii` (4.19 to 4.24) after the rules of the mode, and everything else is as without it: the
 same merge and splice (section 7), the same limits, the keys of a JSON value scanned with the same `detect` (8), and
-in `strict` the same walk (9.3). It adds the rule ids `email`, `phone`, `ip` and `otp`, and nothing else changes;
+in `strict` the same walk (9.3). It adds the rule ids `email`, `iban`, `card`, `phone`, `ip` and `otp`, and nothing else changes;
 with the option false the output is byte-identical to the output of a version without the option. The option is
 passed to the leaf scan of the full tier too (9.4: its hits are merged with the full-tier hits). It is **not** a mode and
 not a tier: the same `pii: true` works in `compat` and in `strict`. Out of scope: names, postal addresses and any
@@ -1254,23 +1443,34 @@ These are limits of what the rules find, not portability risks. A vector pins wh
 that expects the miss, so closing one later changes no existing vector.
 
 - **Secrets in prose**: a secret that stands after a word and no separator is not found (`the password hunter2 was
-  rejected`). `key-pairs` and the keyword rules need `:`, `=` or `=>`.
-- **Internationalised email addresses**: `email` is ASCII (local part and host). An address with a non-ASCII letter or in
-  Punycode form with a Unicode local part is not found.
+  rejected`, `my password is hunter2`, `login with bob / hunter2`). `key-pairs` and the keyword rules
+  need `:`, `=` or `=>`. A URL-encoded assignment such as `token%3Dhunter2` is not decoded.
+- **Internationalised email addresses**: `email` is ASCII (local part and host). An address with a non-ASCII letter
+  (`person@例子.测试`) or in Punycode form with a Unicode local part is not found.
 - **URL-encoded values**: `person%40example.com`, `%2B441234567890` and a code inside an encoded query value are not
   decoded by the `pii` rules (the `key-context` rule decodes only the names of query parameters and one level of a nested
   query, 4.9).
 - **Email local parts** longer than 64 units: the match starts 64 units before the `@`; what stands before is left.
-- **Phone numbers**: only the `+` form, NANP forms and two national forms (4.20) are found; a number without separators
-  and without a `+` is not, and a `+` number that is longer than 15 digits is not, unless it has a parenthesized area part
-  (`+123 (1234) 1234567890123` is found). Combining a parenthesized trunk prefix
-  with double spaces can still miss (`+44 (0) 20  7946 0958 ext. 12`).
-- **IPv4** needs four groups with word boundaries: the first four groups of a five-group version string (`1.2.3.4.5`)
-  are an address, and a version is kept only after the words of 4.21. **IPv6** with two colons is found in brackets or,
-  for unique-local addresses in `fc00::/7`, bare. Bare `fe80::1`, `fe80::1%eth0` and `::1` still miss; zone IDs and IPv4 tails are not
-  part of the IPv6 match.
-- **OTP codes** need a supported noun and join (4.22). Digits alone in a table cell, codes under unsupported nouns,
-  and grouped codes after only the bare noun `code` are not found.
+- **Phone numbers**: supported forms are in 4.20; compact national numbers (`4155550123`) and shapes outside
+  those bounds still miss. Combining a parenthesized trunk prefix with double spaces may miss.
+- **IPv4** needs four groups with word boundaries: some version strings still look like addresses. Bare
+  `fe80::1` and `::1` without brackets or zones still miss; IPv4 tails are not part of the IPv6 match.
+- **OTP codes** need a supported context (4.22). Digits alone in a table cell and unsupported words or brands miss.
+- **Mnemonic formatting**: words on separate lines, numbered words (`1. pipe 2. hour …`), and words separated
+  by hyphens or nonbreaking spaces may stay visible, even after a label if detection stops partway through.
+- **Long following keys in raw text**: a quoted key starting with a BIP39 word may lose that word
+  if its assignment delimiter (`:` or `=`) falls outside the 256-UTF-16-unit lookahead, including any
+  space after the closing quote. Following keys in valid whole JSON are protected.
+- **Escaped JSON mnemonic labels** such as `\"mnemonic\":\"pipe hour maid\"` are not recognized as
+  keyed labels in raw text. Parse or decode the payload before redacting if those labels must be checked.
+- **Card and IBAN formatting**: groups separated by nonbreaking spaces, dots or line breaks may stay partly or
+  fully visible. The card rule skips numbers after `order`, so `payment for order 4111111111111111` stays visible
+  even though the number passes Luhn.
+- **Localized password keys**: only the listed exact names are guaranteed. Compound keys (`DB_PASSWORT`,
+  `neuesPasswort`) and ASCII spellings (`haslo`, `sifre`, `contrasena`) may miss.
+- **Credential URIs and encoding**: scheme-less proxy `proxy u123:pw987@1.2.3.4:1080` is not a credential URI;
+  SOCKS URI usernames are kept even when the password and host are masked. Standalone base64 of `password=hunter2`
+  (`cGFzc3dvcmQ9aHVudGVyMg==`) is not decoded.
 - **Bearer credentials** may stop at an escaped quote (`Bearer "abc\"def"`), or look like a kept prose word
   (`Authorization: Bearer tokens`).
 - **Structured or multiword values in text** can remain partly or wholly visible. Examples: nested objects
@@ -1278,14 +1478,14 @@ that expects the miss, so closing one later changes no existing vector.
   (`password=[x,hunter2] tail`), and values starting on the next line (`{"token":\n {"value": "hunter2"}}`,
   `{"token":\n "abc"}`, `{"password":\n "x"}`, `{"sessionid":\n "hunter2"}`, where `\n` represents a line break).
   SQL-style doubled quotes (`password: 'it''s secret'`, `client.auth='it''s hunter2'`) and unquoted multiword passwords
-  (`DB_PASSWORD: correct horse battery staple`) can also leave a visible suffix. Redact parsed JSON for structured data.
+  (`DB_PASSWORD: correct horse battery staple`, `password=correct horse battery staple`) can also leave a visible suffix.
+  `token = """` followed by a value and closing triple quotes on other lines is not interpreted. Redact parsed JSON for structured data.
 - **Key verdicts in text** (4.18) are those of JSON keys, so a design token such as `spacing_token: 16px` is redacted in
   `strict`, as `{"spacing_token": "16px"}` is in JSON.
 - **Known over-redactions** (kept on purpose, not fixed here): `git@github.com:org/repo` is an email; `offset +10000000` is
   a phone number (a `+` and 8 digits); the Bearer credential of `strict` takes everything up to whitespace or a quote, so
   `Bearer abc)` takes the parenthesis.
-- **Known misses** (also not fixed here): `0049 170 1234567` (`00` prefix);
-  `config['password'] = 'x'` (the key is in quotes and brackets); a YAML block scalar (`password: |` and
+- **Known misses** (also not fixed here): `config['password'] = 'x'` (the key is in quotes and brackets); a YAML block scalar (`password: |` and
   the indented lines after it); an unseparated number such as `4155550123`; the version word
   list of 4.21 is not exhaustive (`ios: 10.0.0.1` with a colon is kept, `release 1.2.3.4` is not).
 - **Template values**: `password="{hunter2}"` is redacted up to the closing brace (`{hunter2`), as in 0.3.0: the unquoted

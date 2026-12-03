@@ -1,4 +1,4 @@
-"""Searches that must stay bounded: a PEM header and a query value never scan the rest of the text.
+"""Searches that must stay bounded for PEM headers, query values, and rejected seeds.
 
 Expected values were produced by the TypeScript package (its unbounded searches give the same output).
 """
@@ -65,3 +65,8 @@ def test_a_query_value_does_not_scan_the_rest_of_the_text():
     result = redact_text(text, mode="compat")
     assert time.perf_counter() - started < 5
     assert result.value == "?password=[REDACTED:generic-keyword] " * repeats
+
+
+def test_repeated_rejected_seeds_do_not_seek_value_ends():
+    text = "seed=1234 " * 8_000
+    assert redact_text(text, mode="compat").value == text

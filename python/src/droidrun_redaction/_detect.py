@@ -2,7 +2,7 @@
 
 from typing import Any, NamedTuple
 
-from . import _full_rules, _rules
+from . import _full_rules, _iban, _mnemonic, _rules
 from ._patterns import Range
 from ._placeholder import build_read_placeholder
 from ._spec import ALGORITHMS, RULES, SpecError, strict_rules
@@ -42,15 +42,23 @@ def _prepare_all(rules: list[dict[str, Any]]) -> list[tuple[str, _rules.Scanner]
     return [_prepare(rule, _PREPARE) for rule in rules]
 
 
-_PII = _prepare_all(RULES["pii"])
-_COMPAT = _prepare_all(RULES["pipeline"])
-_STRICT = _prepare_all(strict_rules(RULES["pipeline"]))
-_RULE_LISTS = {
-    Detect(strict=False, pii=False): _COMPAT,
-    Detect(strict=False, pii=True): [*_COMPAT, *_PII],
-    Detect(strict=True, pii=False): _STRICT,
-    Detect(strict=True, pii=True): [*_STRICT, *_PII],
-}
+class _IbanRule(NamedTuple):
+    rule_id: str
+    scan: _iban.IbanScanner
+
+
+_PII = [
+    _IbanRule(rule["id"], _iban.prepare_iban(rule)) if rule["kind"] == "iban" else _prepare(rule, _PREPARE)
+    for rule in RULES["pii"]
+]
+_MNEMONIC_RULES = [rule for rule in RULES["pipeline"] if rule["kind"] == "mnemonic"]
+if len(_MNEMONIC_RULES) != 1:
+    raise SpecError("redaction spec needs exactly one mnemonic rule")
+_MNEMONIC_RULE = _MNEMONIC_RULES[0]
+_MNEMONIC = _mnemonic.prepare_mnemonic(_MNEMONIC_RULE)
+_STANDARD = [rule for rule in RULES["pipeline"] if rule["kind"] != "mnemonic"]
+_COMPAT = _prepare_all(_STANDARD)
+_STRICT = _prepare_all(strict_rules(_STANDARD))
 _COMPAT_MIN_LENGTH: int = ALGORITHMS["text"]["minScanLength"]
 
 
@@ -93,11 +101,51 @@ def _collect(entries: list[tuple[str, _rules.Scanner]], units: str) -> list[Hit]
     return hits
 
 
-def detect(units: str, options: Detect) -> list[Hit]:
+def _collect_pii(units: str) -> list[Hit]:
+    hits: list[Hit] = []
+    shapes: list[tuple[Range, bool]] = []
+    segments: list[Range] = [(0, len(units))]
+    for rule in _PII:
+        if isinstance(rule, _IbanRule):
+            shapes = rule.scan(units)
+            segments = []
+            cursor = 0
+            for (start, end), valid in shapes:
+                if valid:
+                    hits.append((rule.rule_id, start, end))
+                    if cursor < start:
+                        segments.append((cursor, start))
+                    cursor = max(cursor, end)
+            if cursor < len(units):
+                segments.append((cursor, len(units)))
+            continue
+        rule_id, scan = rule
+        numeric = rule_id in ("phone", "card")
+        next_shape = 0
+        for offset, limit in segments if numeric else [(0, len(units))]:
+            for start, end in scan(units[offset:limit]):
+                start, end = start + offset, end + offset
+                if numeric:
+                    while next_shape < len(shapes) and shapes[next_shape][0][1] <= start:
+                        next_shape += 1
+                    if next_shape < len(shapes) and shapes[next_shape][0][0] < end:
+                        continue
+                hits.append((rule_id, start, end))
+    return hits
+
+
+def detect(units: str, options: Detect, full: tuple[Hit, ...] | list[Hit], tokens: list[Range] | None) -> list[Hit]:
     """The merged hits of the standard rules of `options` over the whole unit string."""
     if len(units) < scan_floor(options):
         return []
-    return merge_hits(_collect(_RULE_LISTS[options], units))
+    hits = _collect(_STRICT if options.strict else _COMPAT, units)
+    pii = _collect_pii(units) if options.pii else []
+    selected = tuple((start, end) for _, start, end in merge_hits([*full, *hits, *pii]))
+    mnemonic = [
+        (_MNEMONIC_RULE["id"], start, end)
+        for start, end in _MNEMONIC(units, selected, tokens or [])
+    ]
+    return merge_hits([*full, *hits, *mnemonic, *pii])
 
 
 def detect_full_rules(units: str) -> list[Hit]:
@@ -105,13 +153,14 @@ def detect_full_rules(units: str) -> list[Hit]:
     return sorted(_collect(_FULL_PIPELINE, units), key=lambda hit: (hit[1], hit[2]))
 
 
-def splice(units: str, hits: list[Hit]) -> str:
+def splice(units: str, hits: list[Hit], quoted: set[int] | None = None) -> str:
     """The text with every (merged) hit replaced by its read placeholder."""
     parts: list[str] = []
     cursor = 0
     for rule_id, start, end in hits:
         parts.append(units[cursor:start])
-        parts.append(build_read_placeholder(rule_id))
+        placeholder = build_read_placeholder(rule_id)
+        parts.append(f'"{placeholder}"' if quoted is not None and start in quoted else placeholder)
         cursor = end
     parts.append(units[cursor:])
     return "".join(parts)

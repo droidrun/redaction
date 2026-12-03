@@ -409,7 +409,6 @@ func brokenEngine(standardFails bool) *engine {
 	if standardFails {
 		failing := []pipelineEntry{{id: "broken", scanner: panicScanner{}}}
 		broken.pipeline, broken.strict = failing, failing
-		broken.compatPII, broken.strictPII = failing, failing
 	}
 	return &broken
 }

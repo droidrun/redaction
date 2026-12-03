@@ -41,8 +41,9 @@ def canonical(value: Any) -> Any:
 
 def fail_standard_rules(monkeypatch: Any, failing: Any) -> None:
     """Every rule list of the standard tier (each mode, with and without `pii`) holds one rule that raises."""
-    broken = {options: [("jwt", failing)] for options in _detect._RULE_LISTS}
-    monkeypatch.setattr(_detect, "_RULE_LISTS", broken)
+    broken = [("jwt", failing)]
+    monkeypatch.setattr(_detect, "_COMPAT", broken)
+    monkeypatch.setattr(_detect, "_STRICT", broken)
 
 
 def run(value: Any, *, mode: str, opts: dict[str, Any], tier: str = "standard") -> Any:
