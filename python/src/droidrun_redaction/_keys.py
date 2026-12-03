@@ -8,7 +8,8 @@ from unicodedata import normalize
 from ._bip39 import begins_with_bip39_words
 from ._patterns import fold_lower
 from ._placeholder import PLACEHOLDER_MARK, literal_segments
-from ._spec import KEYS
+from ._spec import ALGORITHMS, KEYS
+from ._units import unit_length
 
 _SEQUENCES = [*KEYS["secretWords"], *KEYS["extraSequences"]]
 _EXACT_KEYS = frozenset(KEYS["exactKeys"])
@@ -130,10 +131,20 @@ def key_verdict(key: str, value: object = None) -> KeyVerdict:
 
     A string under a `string` or `any` key is replaced; a number only under an `any` key (`pin`, `password`;
     not `max_tokens`, `prompt_tokens`). A key that was itself redacted is read without its placeholders.
+    A string under `seed` that exceeds the default text input limit gets `string` without probing it.
     """
+    return _key_verdict(key, value, ALGORITHMS["sync"]["maxChars"])
+
+
+def _key_verdict(key: str, value: object, seed_limit: int | None) -> KeyVerdict:
     text = " ".join(literal_segments(key)) if PLACEHOLDER_MARK in key else key
-    if len(text) == 4 and fold_lower(text) == "seed" and isinstance(value, str) and begins_with_bip39_words(value):
-        return "string"
+    if len(text) == 4 and fold_lower(text) == "seed" and isinstance(value, str):
+        if seed_limit is not None and (
+            len(value) > seed_limit or (2 * len(value) > seed_limit and unit_length(value) > seed_limit)
+        ):
+            return "string"  # The public verdict cannot emit a size-limit marker; require masking instead.
+        if begins_with_bip39_words(value, seed_limit):
+            return "string"
     matches_plural, matches_singular, has_count_word = _evaluation(text)
     if not matches_plural:
         return "none"

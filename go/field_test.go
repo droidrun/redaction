@@ -95,10 +95,12 @@ func TestRedactFieldRejectsOversizedNoteBeforeAllocatingUnits(t *testing.T) {
 }
 
 func TestRedactFieldRejectsOversizedSeed(t *testing.T) {
-	spaces := strings.Repeat(" ", 3*theEngine.limits(Options{}).maxChars+1)
+	maxChars := theEngine.limits(Options{}).maxChars
+	spaces := strings.Repeat(" ", 3*maxChars+1)
 	for _, tc := range []struct{ name, value string }{
 		{"whitespace only", spaces},
 		{"valid prefix", "abandon ability able " + spaces},
+		{"seed words beyond character limit", strings.Repeat(" ", maxChars) + "abandon ability able"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := RedactField("seed", tc.value); got != "[REDACTED:size-limit]" {
@@ -108,10 +110,11 @@ func TestRedactFieldRejectsOversizedSeed(t *testing.T) {
 	}
 }
 
-func TestRedactFieldBoundsSeedPrefixProbe(t *testing.T) {
-	value := strings.Repeat(" ", 4096) + "abandon ability able"
-	if got := RedactField("seed", value); got != value {
-		t.Fatal("seed was classified using words beyond the prefix probe")
+func TestRedactFieldMasksPaddedMultilineSeed(t *testing.T) {
+	value := strings.Repeat(" ", 256) +
+		"abandon abandon abandon abandon abandon abandon\nabandon abandon abandon abandon abandon about"
+	if got := RedactField("seed", value); got != "[REDACTED:key-context]" {
+		t.Fatal("padded multiline seed did not return the key-context marker")
 	}
 }
 

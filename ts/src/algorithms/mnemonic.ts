@@ -1,7 +1,7 @@
 import { placeholderEndAt } from '../placeholder.js';
-import { charTest, compile, foldLower, runEnd, type Range } from '../portable.js';
+import { charTest, compile, foldLower, runEnd, type CharTest, type Range } from '../portable.js';
 import { ALGORITHMS_SPEC, type Rule } from '../spec.js';
-import { beginsWithBip39Words, bip39Word, validBip39Checksum } from './bip39.js';
+import { bip39Prefix, bip39Word, isMnemonicListGap, SEED_PREFIX_WORDS, validBip39Checksum } from './bip39.js';
 import { closingQuote } from './closing-quote.js';
 
 type MnemonicRule = Rule & { label: string; pattern: string; lineEnd: string; gapClass: string; ignoreBeforeClass: string };
@@ -10,6 +10,172 @@ const COUNTS = new Set(ALGORITHMS_SPEC.mnemonic.counts);
 const MIN_WORD = Math.min(...ALGORITHMS_SPEC.mnemonic.words.map((word) => word.length));
 const MIN_COUNT = Math.min(...COUNTS);
 const MIN_PHRASE = MIN_COUNT * (MIN_WORD + 1) - 1;
+const isQuote = (unit: string): boolean => unit === '"' || unit === "'";
+const isValueStop = (unit: string): boolean => ',}];'.includes(unit);
+
+/** Record the enclosing string only at label starts. Later closers fill the shared bounds. */
+function enclosingStrings(text: string, label: RegExp) {
+    type Frame = { key: number; layer: number; end: number };
+    const bounds = new Map<number, Frame>();
+    const stack: Frame[] = [];
+    const active = new Map<number, Frame>(); // two quote styles per escape layer
+    const syntax = /\\+|["'\r\n\u2028\u2029]/g;
+    label.lastIndex = 0;
+    let match = label.exec(text);
+    let event: RegExpExecArray | null;
+    while ((match || stack.length) && (event = syntax.exec(text)) !== null) {
+        const start = event.index;
+        let quote = event[0];
+        let layer = 0;
+        if (quote[0] === '\\') {
+            // Each serialization doubles the original slash run and adds one escape.
+            for (let n = quote.length; n % 2; n = (n - 1) / 2) layer++;
+            quote = text[syntax.lastIndex] ?? '';
+            if (!isQuote(quote)) continue;
+            syntax.lastIndex++;
+        }
+        while (match && match.index < syntax.lastIndex) {
+            const frame = stack.at(-1);
+            if (frame) bounds.set(match.index, frame);
+            match = label.exec(text);
+        }
+        const newline = !isQuote(quote);
+        const key = 2 * layer + Number(quote === "'");
+        const closing = newline ? undefined : active.get(key);
+        if (newline || closing) {
+            while (stack.length) {
+                const frame = stack.pop()!;
+                frame.end = start;
+                active.delete(frame.key);
+                if (frame === closing) break;
+            }
+        } else if (layer >= (stack.at(-1)?.layer ?? 0)
+            && (quote !== "'" || !/[A-Za-z0-9_]/.test(text[start - 1] ?? ''))) {
+            const frame = { key, layer, end: text.length };
+            stack.push(frame);
+            active.set(key, frame);
+        }
+    }
+    return bounds;
+}
+
+/** Read adjacent path components as one possible key, not individual mnemonic list items. */
+function fieldPathEnd(text: string, at: number, limit: number, isGap: CharTest): number {
+    const bare = (c: string) => !isMnemonicListGap(c) && !'.{}:='.includes(c);
+    function atom(from: number): number {
+        if (!isQuote(text[from] ?? '')) return runEnd(text, from, bare, limit - from);
+        const close = closingQuote(text, from + 1, text[from]!, 0, limit);
+        return close < 0 ? from : runEnd(text, close, (c) => c === '\\', limit - close) + 1;
+    }
+    let end = atom(at);
+    let depth = 0;
+    while (end < limit) {
+        if (text[end] === '[') {
+            depth++;
+            end = atom(runEnd(text, end + 1, isGap, limit - end - 1));
+        } else if (text[end] === '.') {
+            end = atom(end + 1);
+        } else if (depth > 0) {
+            const close = runEnd(text, end, isGap, limit - end);
+            if (close >= limit || text[close] !== ']') break;
+            depth--;
+            end = close + 1;
+        } else break;
+    }
+    return end;
+}
+
+/** Scan whole quoted items or bare tokens, never interpreting the punctuation inside a quoted item. */
+function keyedRanges(
+    text: string, start: number, limit: number, initialQuote: string | undefined, jsonKey: boolean,
+    seed: boolean, isGap: CharTest,
+): Range[] {
+    // Necessary (not sufficient): even ignoring wrappers, three leading words must be possible.
+    // This bounded-word probe stops at an assignment operator; rejected labels never seek a value end.
+    if (seed && bip39Prefix(text, runEnd(text, start, isMnemonicListGap, limit - start), limit, SEED_PREFIX_WORDS).count < SEED_PREFIX_WORDS) return [];
+    const parts: Range[] = [];
+    const jsonArray = jsonKey && initialQuote === undefined && text[start] === '[';
+    let depth = 0;
+    let maxDepth = 0;
+    let count = 0;
+    let at = start;
+    let end = start;
+    let list = false;
+    let ordinary = false;
+    let checkedThrough = start;
+    let lastQuote: string | undefined;
+    while (at < limit) {
+        const unit = text[at]!;
+        const firstQuote = at === start && initialQuote !== undefined;
+        if (!firstQuote && isGap(unit)) { at = runEnd(text, at, isGap, limit - at); continue; }
+        const quote = firstQuote ? initialQuote : isQuote(unit) ? unit : undefined;
+        if (!firstQuote && quote !== undefined && at > start && text[at - 1] === '\\') {
+            let slash = at - 1;
+            while (slash > start && text[slash - 1] === '\\') slash--;
+            if ((at - slash) % 2 !== 0) break;
+        }
+        if (at > start && at >= checkedThrough && !',;]'.includes(unit)) {
+            checkedThrough = fieldPathEnd(text, at, limit, isGap);
+            const op = runEnd(text, checkedThrough, isGap, limit - checkedThrough);
+            if (checkedThrough > at && op < limit && ':='.includes(text[op]!)) break;
+        }
+        if (!firstQuote && (unit === ',' || unit === ';' || unit === '[' || unit === ']')) {
+            if (ordinary) break;
+            if (unit === ']' && depth === 0) break;
+            list = true;
+            at++;
+            if (unit === '[') maxDepth = Math.max(maxDepth, ++depth);
+            if (unit === ']' && --depth === 0) {
+                end = at;
+                if (jsonArray) break;
+            }
+            continue;
+        }
+        const firstValue = at === start;
+        if (jsonArray && quote !== '"') break;
+        if (quote === undefined && initialQuote !== undefined && parts.length === 1 && !list) break;
+        const from = quote !== undefined && !firstQuote ? at + 1 : at;
+        let to: number;
+        let next: number;
+        if (quote !== undefined) {
+            to = closingQuote(text, from, quote, 0, limit);
+            if (to === -1) {
+                if (!firstQuote) break;
+                initialQuote = undefined; // No quoted item: tokenize the remaining content normally.
+                continue;
+            }
+            next = runEnd(text, to, (c) => c === '\\', limit - to) + 1;
+        } else {
+            to = runEnd(text, from, (c) => !isMnemonicListGap(c) && !'{}'.includes(c) && (firstValue || !':='.includes(c)), limit - from);
+            if (to === from) break;
+            next = to;
+        }
+        const prefix = bip39Prefix(text, from, to);
+        const terminal = quote === undefined && prefix.count > 0 && prefix.end < to
+            && runEnd(text, prefix.end, (c) => '.!?)…'.includes(c), to - prefix.end) === to;
+        if (terminal) next = to = prefix.end;
+        if (prefix.count === 0 || prefix.end !== to) {
+            if ((!firstQuote && (list || initialQuote !== undefined || (quote !== undefined && !ordinary)))
+                || runEnd(text, from, isGap, to - from) === to) break;
+            ordinary = true;
+        }
+        parts.push([from, to]);
+        count += prefix.count;
+        lastQuote = quote;
+        end = at = next;
+        if (terminal || (firstQuote && (ordinary || jsonKey))) break;
+    }
+    if (parts.length === 0 || (seed && count < SEED_PREFIX_WORDS)) return [];
+    if (jsonArray) {
+        // A flat JSON array of strings can be reduced to one string without dropping its quotes or brackets.
+        if (depth === 0 && maxDepth === 1) return [[parts[0]![0], parts.at(-1)![1]]];
+        return parts;
+    }
+    if (depth !== 0) return parts; // Do not remove an unmatched opening bracket.
+    if (initialQuote === undefined) return [[start, end]];
+    if (lastQuote === initialQuote && text[end - 1] === initialQuote) return [[start, parts.at(-1)![1]]];
+    return parts;
+}
 
 export function prepareMnemonic(rule: MnemonicRule) {
     const label = compile(rule.label, 'g');
@@ -24,6 +190,7 @@ export function prepareMnemonic(rule: MnemonicRule) {
         let queryEnd = -1;
         let nextSelected = 0;
         let match: RegExpExecArray | null;
+        const enclosing = enclosingStrings(text, label);
         label.lastIndex = 0;
         while ((match = label.exec(text)) !== null) {
             if (match.index > 0 && blocksBefore(text[match.index - 1] as string)) continue;
@@ -33,6 +200,7 @@ export function prepareMnemonic(rule: MnemonicRule) {
                 lineEnd = newline.exec(text)?.index ?? text.length;
             }
             const seed = /^(?:seed|"seed"|'seed')$/.test(foldLower(match[1]!));
+            const valueStart = start;
             while (true) {
                 let next = placeholderEndAt(text, start);
                 if (seed) {
@@ -43,7 +211,7 @@ export function prepareMnemonic(rule: MnemonicRule) {
                 if (next === -1 || next > lineEnd) break;
                 start = next;
             }
-            if (seed && !beginsWithBip39Words(text, start)) continue;
+            if (start !== valueStart && isValueStop(text[start] ?? '}')) continue;
             const before = text[match.index - 1];
             const query = before === '?' || before === '&';
             const quote = match[2];
@@ -55,16 +223,14 @@ export function prepareMnemonic(rule: MnemonicRule) {
                 }
                 limit = queryEnd;
             }
-            const close = quote === undefined ? -1 : closingQuote(text, start, quote, 0, limit);
-            let end = close === -1 ? limit : close;
-            if (close === -1) {
-                for (let at = start; at < end; at += 1) {
-                    if (',}];'.includes(text[at]!)) { end = at; break; }
-                }
-            }
-            if (start < end && runEnd(text, start, isGap, end - start) < end) {
-                ranges.push([start, end]);
-                label.lastIndex = end;
+            limit = Math.min(limit, enclosing.get(match.index)?.end ?? limit);
+            const assignment = match[0].slice(match[1]!.length).trimStart();
+            const jsonKey = match[1]!.startsWith('"') && assignment[0] === ':' && assignment[1] !== '='
+                && (quote === '"' || (quote === undefined && text[valueStart] === '['));
+            const found = keyedRanges(text, start, limit, quote, jsonKey, seed, isGap);
+            if (found.length) {
+                for (const range of found) ranges.push(range);
+                label.lastIndex = found.at(-1)![1];
             }
         }
         if (text.length < MIN_PHRASE) return ranges;

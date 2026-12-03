@@ -153,6 +153,18 @@ function attackCases(): DiffCase[] {
     return cases;
 }
 
+const STRICT_PII_INPUTS = [
+    'Paid with 4111-1111-1111-1111; account DE89-3704-0044-0532-0130-00; Code: AB12CD; phone +44 7700 900123; seed: pipe, hour, maid',
+    {
+        log: 'IMEI 490154203237518; DE88-3704-0044-0532-0130-00; Exception Code: EX1234; phone 030 12345678',
+        seed: 'pipe, hour, maid',
+        recoveryPhrase: ['pipe', 'hour', 'maid'],
+    },
+    `${'seed: ["pipe", "hour", nope], Code: ABCD1; '.repeat(400)}\nseed: ["pipe", "hour", "maid"]`,
+    `${'DE89-3704-0044-0532-0130-0x0; trace #4111111111111111; Error: Code: EX1234; '.repeat(200)}\nDE89-3704-0044-0532-0130-00 4111111111111111`,
+    `mnemonic: pipe, ${`hour; 'maid' [able] `.repeat(1_000)}frown; status=ok`,
+];
+
 const ASTRAL = [
     '\u{1f600}',
     '\u{1f511}',
@@ -222,7 +234,10 @@ function mixCases(): DiffCase[] {
 }
 
 export function allCases(): DiffCase[] {
-    const cases = [...corpusCases(), ...vectorCases(), ...fixtureCases(), ...attackCases(), ...mixCases()];
+    const strictPii = STRICT_PII_INPUTS.map((input, index): DiffCase => ({
+        id: `strict-pii-${index}`, family: 'strict-pii', kind: kindOf(input), input, opts: { pii: true }, modes: ['strict'],
+    }));
+    const cases = [...corpusCases(), ...vectorCases(), ...fixtureCases(), ...attackCases(), ...mixCases(), ...strictPii];
     const ids = new Set(cases.map((item) => item.id));
     if (ids.size !== cases.length) throw new Error('duplicate case ids');
     return cases;

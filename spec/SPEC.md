@@ -190,7 +190,7 @@ Fields: `pattern`, optional `group` (default 0), `notBefore`, `notAfter`, `requi
    `ignoreSuffixes`: `lower(candidate)` does not end with one of the listed literals (the file
    extensions after the host of an email); `ignoreAfterWords`: the **word before the match** (below) is not one of
    the listed words; `ignoreAfterLabels`: skip up to 64 ASCII space, tab, colon, equals or hash units before
-   the whole match. Reject if a listed compound label ends there (ASCII case-insensitive, literal internal
+   the whole match. Reject if a listed label (one or more words) ends there (ASCII case-insensitive, literal internal
    spaces, preceded by start of text or a non-`[A-Za-z0-9_]` unit); `ignoreBeforeClass` / `ignoreAfterClass`: the unit before the **whole match** is not in the class,
    and the unit after it is not in the class (the match is not a piece of something longer; unlike `notBefore` and
    `notAfter` they apply to a pattern of any length, and a dropped match is consumed); `numericEdges` and `ignoreDate`: apply the numeric fragment and date guards of 5.9; `check`: the named check of 5.8 or 5.9 accepts
@@ -746,7 +746,9 @@ The additional entries use `numericEdges: code` (5.9) and the literal bounded co
 
 - `Your code:` (the colon is required for 4–5 digits), or `code` after a listed brand, with optional `Your`.
   The brand entry uses the existing join. Spanish `código de verificación` accepts `es` in its join.
-- Bare `Code:` may precede 4–8 uppercase ASCII letters/digits, with at least one of each. The prior-word denylist
+- Bare `Code:` may precede 4–8 uppercase ASCII letters/digits, with at least two of each. Exact values `ERR42`
+  and `ARM64` stay visible. The preceding labels `error`, `exception` and `fehler` also suppress this rule, even
+  when separated from `Code:` by a colon (`ignoreAfterLabels`, 4.1). The prior-word denylist
   excludes error/status, postal/area, order/invoice, promo/version/model labels, and weak prose contexts such as
   `see code` and `source code`. The promo/version/model exclusions also apply to bare numeric codes, not explicit OTP labels.
 - An explicit OTP label and join followed by an existing standard/legacy marker may have a code glued to the
@@ -763,9 +765,10 @@ codes are not OTPs. A code under a parsed `otp` key is the key rule's business, 
 
 ### 4.23 `card`
 
-A bare candidate has 13–19 ASCII digits, starting nonzero, optionally separated by one ASCII space or hyphen. The nonzero lead prevents treating international `00` phones as cards.
-Use `numericEdges: run`, the preceding-word exclusions in the rule, and the `luhn` check (5.9). Only the candidate
-is masked. Card numbers are financial PII, so this is opt-in like other bare identifiers.
+A bare candidate has 13–19 ASCII digits, starts with `[2-6]`, and may have one ASCII space or hyphen between digits.
+The lead-digit restriction avoids treating some timestamps and identifiers as cards; it does not validate issuers.
+Use `numericEdges: run`, the preceding-word exclusions (including `imei`, `id` and `trace`), and the `luhn`
+check (5.9). Only the candidate is masked. Card numbers are financial PII, so this is opt-in like other bare identifiers.
 
 ### 4.24 `iban`
 
@@ -773,13 +776,14 @@ Use the ISO 13616 country lengths pinned in `algorithms.json` (`ibanLengths`; co
 [IBAN registry](https://www.swift.com/standards/data-standards/iban-international-bank-account-number) as of May 2026).
 Scan the `iban` rule's four-unit lead: ASCII word boundary, two ASCII letters and two
 ASCII digits. The unit before the lead cannot be `-` or `.`. Uppercase the two ASCII letters to look up the exact
-compact length `n`; if there is none, skip this lead. If the next unit is ASCII space, require exactly one ASCII
-space before each successive group of four alphanumeric units (the final group may be shorter, according to `n`).
+compact length `n`; if there is none, skip this lead. If the next unit is ASCII space or hyphen, require exactly
+one of that same separator before each successive group of four alphanumeric units (the final group may be
+shorter, according to `n`).
 Otherwise consume `n - 4` contiguous ASCII alphanumeric units. Require end of text or a unit outside `[A-Za-z0-9_]` after
 the last unit. After each lead, resume immediately after its four units, regardless of checksum: a valid IBAN
 can start inside another envelope, even one that is also valid. Merge overlapping valid hits (section 7).
 These are bounded reads (at most 34 alphanumerics plus seven separators before the
-last group, or eight with a one/two-unit final group). Uppercase ASCII letters and remove the grouping spaces;
+last group, or eight with a one/two-unit final group). Uppercase ASCII letters and remove the grouping separators;
 move the first four compact units to the end. Feed digits as themselves and letters `A`–`Z` as `10`–`35` (two
 base-10 digits) into a running mod-97 remainder, initially zero. Report an `iban` hit for the full range only
 when the original two check digits are in `02`–`98` and the remainder is 1. This does not validate national BBANs.
@@ -798,22 +802,68 @@ linear sweep over ascending hits per rule.
 
 A mnemonic is a credential, not ordinary PII; both entries of this rule run in the standard tier in both modes.
 First scan `label` left to right with its `ignoreBeforeClass` guard. The complete bare or quoted label
-(`mnemonic`, `mnemonic phrase`, `recovery phrase`, `seed phrase`, or `seed`) is ASCII-case-insensitive and
-admits horizontal space, `=>`, `:=`, `:` or `=`, further horizontal space, and an optional opening single/double
-quote. The value starts after the match. A label immediately after `?` or `&` is in query context; do not cross
-the next `&` or `#` in that context. Stop before the unescaped matching closing quote (4.7 with zero escape
-layers), preserving any even run of backslashes before it, if it occurs before the line or query value ends.
-Otherwise stop before the first structural delimiter
-(`,`, `}`, `]`, `;`) or line end (CR/LF/U+2028/U+2029), whichever comes first. The label consumes initial
-horizontal space outside quotes. Preserve contiguous placeholders at the value start: advance past them
-before looking for structural delimiters. For bare `seed`, also advance past merged ranges already selected
-by other rules that begin at the current value start and end on the same line, just as for placeholders.
-Apply the normal hit merge (section 7) if the selected range touches the resulting mnemonic range.
-If the remaining value is empty or entirely horizontal space, do
-not emit a hit. For the label `seed` alone, also require that, after optional ASCII spaces/tabs, the value
-starts with at least three complete BIP39 tokens (defined below) separated by ASCII spaces/tabs. A number or
-an ordinary seed value is not a mnemonic. Otherwise emit the remaining range, preserving the delimiters.
-Resume at the value end if a hit was emitted; otherwise resume immediately after the label match.
+(`mnemonic`, `mnemonic phrase`, `recovery phrase`, `seed phrase`, or `seed`) is ASCII-case-insensitive.
+Two-word labels admit a single space, underscore, hyphen or no separator (`seedPhrase`, `seed_phrase`,
+`seed-phrase`). After the label, match horizontal space, `=>`, `:=`, `:` or `=`, further horizontal space,
+and an optional opening single/double quote. The value starts after the match. A label immediately after `?` or
+`&` is in query context; do not cross the next `&` or `#` in that context. The line ends at CR/LF/U+2028/U+2029.
+Also bound the value at the closing delimiter of the string enclosing the **start of the label**, before its
+backslash run. The label's own quotes are not enclosing quotes. Track quote contexts left to right on each
+line. A delimiter's escape layer is the number of times its preceding backslash count is odd while replacing
+that count by `(count − 1) / 2` (zero for an even count). A quote closes the active context of the same style
+and layer, ending any still-open inner contexts there too. Otherwise it opens a context if its layer is at
+least the current layer; do not open on an apostrophe after an ASCII letter, digit or underscore. End all contexts at the
+line end. This bounds labels in text strings and serialized JSON without treating their closers as list items.
+Preserve contiguous placeholders at the value start: advance past them before scanning the value. For `seed`
+alone, also advance past merged ranges already selected by other rules that begin at the current value start and
+end on the same line, just as for placeholders. Apply the normal hit merge (section 7) if the selected range
+touches the resulting mnemonic range.
+
+Scan the bounded value from left to right as **items**. `MNEMONIC_LIST_GAP` contains ASCII space, tab,
+comma, semicolon, single quote, double quote, `[` and `]`.
+
+1. Outside quotes, skip ASCII space/tab and list punctuation (`,` and `;`); count opening `[` and matching `]`.
+   An unmatched `]`, an object brace or an operator where no item begins ends the scan. A quoted item is
+   atomic: find its unescaped matching close (4.7, zero escape layers) without treating its internal punctuation
+   as structure. Preserve the closing quote and the even backslash run before it when choosing its content range.
+   A later opening quote must itself be unescaped. An unclosed later quote ends the list; if the label's own
+   opening quote has no close, read the remaining content as unquoted items. A bare item is a maximal run
+   excluding list gaps and braces. Except at the value start, `:` and `=` also end a bare item.
+2. Before consuming an item **or its opening bracket**, read the prospective field path. It starts with a
+   bare or quoted atom or `[`. A bare atom excludes list gaps, braces, `.`, `:` and `=`; a quoted atom spans
+   its entire matching string. Continue through adjacent `.` plus atom, `[` plus optional horizontal space
+   and optional atom, and matching `]` (allow horizontal space before the close). Brackets can nest or repeat.
+   Skip horizontal space after this extent. If `:` or `=` follows a nonempty path, stop before the **whole**
+   path. Otherwise process its items normally without probing suffixes of the same path again. Thus
+   `address[city]=Paris` remains intact but `[maid], frown` can extend a list.
+   The item starting exactly at the value start is the label's own value: `https://example.test` there is not
+   a following key. This test precedes **all** item acceptance, including ordinary non-list text.
+3. Count complete leading BIP39 words (ASCII case-insensitive, 3–8 ASCII letters, no following ASCII letter,
+   digit or underscore). Allow initial horizontal space and list gaps between or after words. A list item must
+   contain at least one word and be exhausted. If a bare word ends in one or more `.`, `!`, `?`, `)` or `…` (U+2026) units
+   and nothing else, accept the word and end the run **before** the punctuation. Before any structural list
+   punctuation, an initially quoted value or a bare item may instead contain arbitrary nonblank text. This
+   starts an ordinary value: continue accepting its whitespace-separated items by the same key boundary,
+   but stop at list punctuation. An ordinary initially quoted value ends at its close. Do not mask separators
+   before a rejected item. `seed` alone always needs three **leading** words. Reject immediately if ignoring
+   initial list gaps and inspecting up to three words cannot reach three; still require three words in the
+   structurally accepted items. After skipping an initial placeholder or selected range, do not enter a new
+   list past an immediately following comma, `}`, `]`, semicolon or end of text.
+4. Keep a single initially quoted item separate from bare prose following it after only horizontal space.
+   Separately wrapped items or explicit list punctuation can continue it. For the JSON-shaped spelling
+   `"label": "…"` or `"label": […]` (double-quoted key and literal `:`), do not continue past the matching
+   close of that value. In a JSON-shaped array only double-quoted string items qualify; a non-string item ends
+   the run. Compact an entirely accepted flat JSON string array to one marker string, keeping the opening
+   bracket and first opening quote, and the final closing quote and bracket. For a partially accepted or nested
+   JSON array, mask accepted string contents individually.
+5. For other lists, mask from the value start through the last accepted item or balanced closing bracket, not
+   trailing separators. If brackets remain unmatched, mask only accepted item contents rather than swallowing
+   unmatched punctuation. For an initially quoted list, keep both outside quotes by spanning from the first
+   content start to the last content end only if the list still ends in the same quote style; otherwise mask
+   accepted item contents individually. Do not include an outside closing quote or unpaired bracket in a hit.
+
+Resume at the last emitted hit end, or at the end of the label match if there was no hit. Item extents and
+boundaries advance forward; quote scans start at the item's opener and are not repeated for each word inside it.
 Remember the next line end until the value starts past it so the line is not searched repeatedly.
 The strict generic `key-pairs` entry leaves these exact mnemonic labels to this rule.
 
@@ -828,9 +878,10 @@ each supported length that fits. For a window of `n` words, concatenate their ze
 last `n/3` bits must equal the first `n/3` bits of SHA-256 of those entropy bytes. Emit only checksum-valid
 windows, from the first token start to the last token end, without surrounding punctuation or space. There are
 at most five bounded windows per word, so the scan is linear. Keep keyed hits first on equal starts and otherwise
-use the usual merge (section 7). The unconditional labels use the ordinary parsed JSON key verdict (section 6);
-the exact ASCII-case-insensitive `seed` key gets a string-only verdict when its string value meets the same
-three-word prefix test.
+use the usual merge (section 7). The unconditional labels use the ordinary parsed JSON key verdict (section 6),
+which propagates into array items. The exact ASCII-case-insensitive `seed` key gets a string-only verdict when
+its string value starts with at least three complete BIP39 tokens, after optional ASCII space or tab and with
+`MNEMONIC_LIST_GAP` between tokens. Do not apply quote or bracket handling to parsed strings for this predicate.
 
 ## 5. Shared algorithms
 
@@ -953,7 +1004,7 @@ digits (so `:::` or a leading single colon is false); true when the groups of bo
 
 - `luhn`: remove spaces and hyphens. Starting at the rightmost digit, add each digit, doubling every second
   digit and subtracting 9 from doubles over 9. The sum must be divisible by 10.
-- `otp-alphanumeric`: an uppercase alphanumeric candidate additionally contains at least one ASCII digit.
+- `otp-alphanumeric`: an uppercase alphanumeric candidate contains at least two ASCII letters and two ASCII digits.
 - `numericEdges: run`: before the **range**, reject a preceding `+`, `-`, or `.`, or a single ASCII space with
   an ASCII digit before it. After the range, reject any one of space, hyphen or dot followed immediately by a digit.
   When a phone match includes an extension, its range includes the extension for this guard.
@@ -1422,6 +1473,17 @@ that expects the miss, so closing one later changes no existing vector.
 - **IPv4** needs four groups with word boundaries: some version strings still look like addresses. Bare
   `fe80::1` and `::1` without brackets or zones still miss; IPv4 tails are not part of the IPv6 match.
 - **OTP codes** need a supported context (4.22). Digits alone in a table cell and unsupported words or brands miss.
+- **Mnemonic formatting**: words on separate lines, numbered words (`1. pipe 2. hour …`), and words separated
+  by hyphens or nonbreaking spaces may stay visible, even after a label if detection stops partway through.
+- **Mnemonic apostrophes**: an apostrophe after a letter, digit or underscore never opens a quoted context, so
+  `users' seed: 'pipe' …` stays masked. This can leave a prefixed string such as `r' mnemonic: zzz'` unclosed in a
+  single-quoted repr (`{'note': r' mnemonic: zzz', 'hour':42}`), masking the following field too. This over-masks;
+  it never leaks. JSON input is unaffected.
+- **Card and IBAN formatting**: groups separated by nonbreaking spaces, dots or line breaks may stay partly or
+  fully visible. The card rule skips numbers after `order`, so `payment for order 4111111111111111` stays visible
+  even though the number passes Luhn.
+- **Localized password keys**: only the listed exact names are guaranteed. Compound keys (`DB_PASSWORT`,
+  `neuesPasswort`) and ASCII spellings (`haslo`, `sifre`, `contrasena`) may miss.
 - **Credential URIs and encoding**: scheme-less proxy `proxy u123:pw987@1.2.3.4:1080` is not a credential URI;
   SOCKS URI usernames are kept even when the password and host are masked. Standalone base64 of `password=hunter2`
   (`cGFzc3dvcmQ9aHVudGVyMg==`) is not decoded.

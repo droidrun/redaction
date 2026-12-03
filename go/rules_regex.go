@@ -67,7 +67,18 @@ func (b *builder) namedCheck(spec filterSpec) func(value []uint16) bool {
 			return false
 		}
 	case "otp-alphanumeric":
-		return digitSet.hasAnyIn
+		return func(value []uint16) bool {
+			letters, digits := 0, 0
+			for _, unit := range value {
+				switch {
+				case unit >= 'A' && unit <= 'Z':
+					letters++
+				case digitSet.has(unit):
+					digits++
+				}
+			}
+			return letters >= 2 && digits >= 2
+		}
 	case "luhn":
 		return luhn
 	}

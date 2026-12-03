@@ -27,10 +27,11 @@ def prepare_iban(rule: dict[str, Any]) -> IbanScanner:
             length = lengths.get(compact[:2])
             if length is None:
                 continue
-            spaced = text[end : end + 1] == " "
+            separator = text[end : end + 1]
+            grouped = separator in (" ", "-")
             while len(compact) < length:
-                if spaced and len(compact) % 4 == 0:
-                    if text[end : end + 1] != " ":
+                if grouped and len(compact) % 4 == 0:
+                    if text[end : end + 1] != separator:
                         break
                     end += 1
                 if end >= len(text):

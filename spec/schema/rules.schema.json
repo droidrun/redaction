@@ -168,7 +168,7 @@
               },
               "ignoreAfterLabels": {
                 "type": "array",
-                "items": {"type": "string", "pattern": "^[a-z]+( [a-z]+)+$", "maxLength": 64},
+                "items": {"type": "string", "pattern": "^[a-z]+( [a-z]+)*$", "maxLength": 64},
                 "minItems": 1
               },
               "afterGapClass": {

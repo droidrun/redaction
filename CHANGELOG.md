@@ -1,11 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (unreleased)
 
-- Opt-in `pii` adds Luhn-checked cards and mod-97 IBANs. Overlapping valid IBANs are masked together; IBAN-shaped ranges no longer produce partial phone or card hits.
-- Opt-in `phone` covers `00`-prefixed international numbers and German national formats. `ip` covers IPv6 zone IDs such as `fe80::1%en0`.
+### Breaking
+
+- Mnemonic detection now runs in default TypeScript `compat` mode without `pii`. Before: `mnemonic: my wallet backup` stayed visible. After: `mnemonic: [REDACTED:mnemonic]`.
+
+### Detection changes
+
+- Opt-in `pii` adds Luhn-checked cards starting with digits 2–6. Values immediately after `IMEI`, `ID` or `trace` stay visible.
+- Opt-in IBAN detection checks mod-97 and recognizes compact, space-grouped and hyphen-grouped values. Overlapping valid IBANs are masked together; recognized IBAN shapes no longer produce partial phone or card hits.
+- Opt-in `phone` covers `00`-prefixed international numbers and German national formats. `ip` covers IPv6 zone IDs such as `fe80::1%en0` and now leaves the IPv4 wildcard bind address `0.0.0.0` visible.
 - Opt-in `otp` recognizes codes before or after their context, including multilingual labels, and excludes date-shaped values. The bare-code rule leaves `Invoice code: 482913`, `Order code: 482913`, and `HTTP error: Code: 482913` visible. The addressed-code rule still masks `HTTP error: Your code: 482913`.
-- Localized password keys use NFC and case mapping. The standard-tier `mnemonic` rule covers keyed values, BIP39 runs, and checksum-valid windows; it also applies in `compat` without `pii`.
+- Bare alphanumeric `Code:` requires at least two uppercase ASCII letters and two digits. Error and exception labels suppress it; non-OTP values `ERR42` and `ARM64` also stay visible.
+- Localized password keys use NFC and case mapping. The standard-tier `mnemonic` rule covers keyed BIP39 lists, including inline arrays, and bare BIP39 runs or checksum-valid windows. Phrase labels also accept joined, snake-case and kebab-case forms.
 - The BIP39 wordlist is noted in `THIRD_PARTY_NOTICES.md`. Limits are documented in the README and SPEC §15.
 
 ## 0.4.1 (2026-11-26)

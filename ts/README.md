@@ -321,6 +321,13 @@ semantics are in [`../spec/SPEC.md`](../spec/SPEC.md).
 - Bare mnemonic detection uses same-line BIP39 English word runs. A maximal run of exactly 12, 15, 18, 21 or
   24 words is masked whole without a checksum check, so ordinary prose can match. For longer runs of unsupported
   lengths, only checksum-valid windows of those sizes are masked.
+- Seed phrases split over lines, numbered, or separated by hyphens or nonbreaking spaces may be missed or only partly masked.
+- An apostrophe after a letter, digit or underscore never opens a quote, so `users' seed: 'pipe' …` stays masked.
+  In a single-quoted repr, this can leave a prefixed string such as `r' mnemonic: zzz'` unclosed and mask the next
+  field too (`{'note': r' mnemonic: zzz', 'hour':42}`). This over-masks; it never leaks. JSON input is unaffected.
+- Cards and IBANs grouped with nonbreaking spaces, dots or newlines may be missed. `payment for order 4111111111111111`
+  stays visible because `order` suppresses the card rule.
+- Compound localized password keys (`DB_PASSWORT`, `neuesPasswort`) and ASCII spellings (`haslo`, `sifre`, `contrasena`) may be missed.
 - Keys are only scanned for secrets, not renamed otherwise; two keys that become the same
   placeholder collapse into one.
 - The sync path replaces a text or leaf over its limit whole; a restore cannot bring that back
