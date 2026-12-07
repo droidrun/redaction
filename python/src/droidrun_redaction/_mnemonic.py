@@ -6,7 +6,7 @@ from heapq import merge
 from typing import Any
 
 from ._bip39 import SEED_PREFIX_WORDS, WORDS as BIP39_WORDS, valid_bip39_checksum
-from ._json_text import json_mnemonic_positions
+from ._json_text import JsonText, json_mnemonic_positions, label_value_end
 from ._letters import code_point_at, is_letter, passes_letter_guard
 from ._patterns import Range, char_test, compile_pattern, fold_lower, run_end, run_pattern, search_from
 from ._placeholder import placeholder_end_at
@@ -89,7 +89,7 @@ def _scan_words(
                 return
             prior = text[at]
             at = _plain_end(text, at + 1, limit)
-        if at >= limit or at in booleans or placeholder_end_at(text, at) != -1 or text.startswith("REDACTED:", at) or label.match(text, at):
+        if at >= limit or at in booleans or label.match(text, at):
             break
         end = _word_end(text, at, limit)
         word = text[at:end]
@@ -131,7 +131,7 @@ def _ordinary_end(text: str, start: int, limit: int, label: re.Pattern[str]) -> 
     return end
 
 
-def prepare_mnemonic(rule: dict[str, Any]) -> Callable[[str, tuple[Range, ...], list[Range]], list[Range]]:
+def prepare_mnemonic(rule: dict[str, Any]) -> Callable[[str, tuple[Range, ...], JsonText | None], list[Range]]:
     """Keyed mnemonic values followed by maximal same-line BIP39 runs (SPEC 4.25)."""
     label = compile_pattern(rule["label"])
     token = compile_pattern(rule["pattern"])
@@ -143,7 +143,7 @@ def prepare_mnemonic(rule: dict[str, Any]) -> Callable[[str, tuple[Range, ...], 
     min_count = min(counts)
     min_phrase = min_count * (min_word + 1) - 1
 
-    def scan(text: str, selected: tuple[Range, ...], tokens: list[Range]) -> list[Range]:
+    def scan(text: str, selected: tuple[Range, ...], json_text: JsonText | None) -> list[Range]:
         ranges: list[Range] = []
         line_end = -1
         query_end = -1
@@ -178,6 +178,8 @@ def prepare_mnemonic(rule: dict[str, Any]) -> Callable[[str, tuple[Range, ...], 
                     delimiter = _QUERY_END.search(text, start, line_end)
                     query_end = delimiter.start() if delimiter is not None else line_end
                 limit = query_end
+            if json_text is not None:
+                limit = min(limit, label_value_end(text, json_text, match.start()))
             quote = match.group(2)
             assignment = text[match.end(1):value_start].lstrip(" \t")
             json_key = key.startswith('"') and assignment.startswith(":") and not assignment.startswith(":=")
@@ -186,7 +188,7 @@ def prepare_mnemonic(rule: dict[str, Any]) -> Callable[[str, tuple[Range, ...], 
             if start >= limit or (json_key and quote is None and _JSON_NON_STRING.match(text[start:start + 6])):
                 continue
             if json_positions is None:
-                json_positions = json_mnemonic_positions(text, tokens)
+                json_positions = json_mnemonic_positions(text, json_text)
             keys, closes, booleans = json_positions
             if start in booleans:
                 continue

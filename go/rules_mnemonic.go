@@ -243,7 +243,7 @@ func (r *mnemonicRule) scanWords(t *text, at, limit int, parts []span, boundarie
 			prior = units[at]
 			at = r.plainEnd(units, at+1, limit)
 		}
-		if at >= limit || boundaries[at] == jsonBoolean || r.placeholders.endAt(t, at) >= 0 || strings.HasPrefix(t.mapped[t.byteAt(at):], "REDACTED:") || (at > 0 && r.nextLabel.MatchString(t.mapped[t.byteAt(at-1):])) {
+		if at >= limit || boundaries[at] == jsonBoolean || (at > 0 && r.nextLabel.MatchString(t.mapped[t.byteAt(at-1):])) {
 			break
 		}
 		end := r.wordEnd(units, at, limit)
@@ -341,13 +341,11 @@ func validBIP39Checksum(words []int) bool {
 	return int(digest[0]>>(8-checksum)) == words[len(words)-1]&((1<<checksum)-1)
 }
 
-func (r *mnemonicRule) scan(t *text, selected []hit, scanJSON func(*text) *jsonTextScan) []span {
+func (r *mnemonicRule) scan(t *text, selected []hit) []span {
 	units := t.units
 	var found, parts []span
 	lineEnd, queryEnd := -1, -1
 	nextSelected := 0
-	var boundaries map[int]jsonBoundary
-	jsonChecked := false
 	for from := 0; ; {
 		loc := r.label.find(t, from)
 		if loc == nil {
@@ -358,11 +356,10 @@ func (r *mnemonicRule) scan(t *text, selected []hit, scanJSON func(*text) *jsonT
 		if r.blocksBefore.hasAt(units, loc[0]-1) {
 			continue
 		}
-		if !jsonChecked {
-			if json := t.wholeJSON(scanJSON); json != nil {
-				boundaries = json.boundaries
-			}
-			jsonChecked = true
+		json := t.wholeJSON()
+		var boundaries map[int]jsonBoundary
+		if json != nil {
+			boundaries = json.boundaries
 		}
 		if lineEnd < start {
 			lineEnd = start
@@ -400,6 +397,9 @@ func (r *mnemonicRule) scan(t *text, selected []hit, scanJSON func(*text) *jsonT
 				}
 			}
 			limit = queryEnd
+		}
+		if json != nil {
+			limit = min(limit, json.labelValueEnd(units, loc[0]))
 		}
 		if start >= limit {
 			continue

@@ -204,7 +204,7 @@ func (e *engine) scan(units []uint16, mode scanMode, rec *recorder) []uint16 {
 		return units
 	}
 	if mode.preserveJSON && !capHit {
-		if json := t.wholeJSON(e.scanJSON); json != nil {
+		if json := t.wholeJSON(); json != nil {
 			out, safe := e.spliceJSONText(units, hits, json)
 			if !safe {
 				return decodeUTF8(string(appendString(nil, e.errorText(rec))))

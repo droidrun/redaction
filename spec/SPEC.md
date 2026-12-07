@@ -842,6 +842,11 @@ Look up whole words in `mnemonic.words` after spec case fold.
 4. **Output.** Merge adjacent accepted ranges only across plain separators. Preserve every
    structural gap. Resume at the last masked range or at the end of the label match if no hit.
    Cache line/query bounds and blank selected/keyed ranges before detecting unlabelled runs.
+5. **JSON bound.** In validated JSON, the scan of a label ends where the value that holds the label
+   ends. A label inside a string ends at that string's content, so the next array item or member is
+   never reached (`["mnemonic:","address"]` and `[{"mnemonic":"pipe"},"address"]` keep `"address"`).
+   A label that is a quoted JSON key owns the whole value after the colon: a string through its closing
+   quote, an array or object through its closing bracket. Quotes and brackets inside that value stay gaps.
 
 The strict generic `key-pairs` entry leaves these exact mnemonic labels to this rule.
 
@@ -1200,12 +1205,23 @@ mode and the boolean option `pii` (default false, 9.5).
 1. If `length > maxChars` (default `sync.maxChars`, 4,000,000): return `[REDACTED:size-limit]` with the hit
    `(size-limit, 0, length)`.
 2. If `length < 8` in `compat` without `pii`: return the text and no hits (in `strict`, and with `pii`, the text is scanned).
-3. Detect once and splice once. If no hits, return unchanged. If the whole source is valid JSON,
-   splice ranges inside one string as JSON-escaped content, without splitting any escape. Splice a
-   hit covering exactly one bare JSON number, `true`, `false`, or `null` as a JSON string containing
-   its marker. Preserve original hit ranges. If a hit crosses token boundaries or splits a string
-   escape, return the JSON string `"[REDACTED:error]"` with the single full-source `error` hit.
-   Size-limit results are unchanged. Invalid JSON source uses the ordinary text splice.
+3. Detect once and splice once. If no hits, return unchanged. If the whole source is valid JSON, grow
+   each hit to the syntax unit it touches before splicing, so the result stays valid JSON:
+   - A hit inside one string stays inside its content (the quotes stay) and grows to cover any escape
+     sequence it would split. The placeholder is spliced as JSON-escaped content.
+   - A hit that starts at the `{` or `[` of a value replaces that whole value, up to its matching bracket.
+   - A hit that starts inside a number, `true`, `false` or `null` token replaces the whole token. Syntax after
+     the token that the hit also covers stays.
+   - A replaced scalar or container becomes a JSON string holding its placeholder, but only when the
+     top-level value of the source is an object or array. A source that is itself a bare number, `true`,
+     `false` or `null` gets the unquoted placeholder (`4111111111111111` becomes `[REDACTED:card]`).
+   - A hit inside a replaced value is absorbed. A hit that covers only whitespace, `,`, `:` or closing
+     brackets changes nothing.
+   - If one hit reaches into a second value, return the JSON string `"[REDACTED:error]"` with the single
+     full-source `error` hit. This also holds for a hit that starts between values and reaches a token.
+
+   Preserve original hit ranges. Size-limit results are unchanged. Invalid JSON source uses the ordinary
+   text splice.
 4. An unexpected failure at any point (both modes): return `[REDACTED:redaction-failed]` and the hit
    `(redaction-failed, 0, 0)`.
 
@@ -1468,6 +1484,8 @@ that expects the miss, so closing one later changes no existing vector.
 - **IPv4** needs four groups with word boundaries: some version strings still look like addresses. Bare
   `fe80::1` and `::1` without brackets or zones still miss; IPv4 tails are not part of the IPv6 match.
 - **OTP codes** need a supported context (4.22). Digits alone in a table cell and unsupported words or brands miss.
+  Letters followed only by digits stay visible after every `code:` label, not only after a bare `Code:`
+  (`verification code: XY123456`, `Your code: AB1234`).
 - **Mnemonic formatting**: words on separate lines, numbered words (`1. pipe 2. hour …`), and words separated
   by hyphens or nonbreaking spaces may stay visible, even after a label if detection stops partway through.
 - **Long following keys in raw text**: a quoted key starting with a BIP39 word may lose that word
@@ -1492,6 +1510,8 @@ that expects the miss, so closing one later changes no existing vector.
   SQL-style doubled quotes (`password: 'it''s secret'`, `client.auth='it''s hunter2'`) and unquoted multiword passwords
   (`DB_PASSWORD: correct horse battery staple`, `password=correct horse battery staple`) can also leave a visible suffix.
   `token = """` followed by a value and closing triple quotes on other lines is not interpreted. Redact parsed JSON for structured data.
+  When the whole text is valid JSON, a hit at the `{` or `[` of a value replaces that whole value (9.1), so
+  `{"token": {"value": "hunter2"}}` becomes `{"token": "[REDACTED:generic-keyword]"}` in `strict`.
 - **Key verdicts in text** (4.18) are those of JSON keys, so a design token such as `spacing_token: 16px` is redacted in
   `strict`, as `{"spacing_token": "16px"}` is in JSON.
 - **Known over-redactions** (kept on purpose, not fixed here): `git@github.com:org/repo` is an email; `offset +10000000` is

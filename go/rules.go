@@ -28,7 +28,6 @@ type engine struct {
 	evidence     *evidence
 	keys         *keyNames
 	mnemonic     *mnemonicRule
-	scanJSON     func(*text) *jsonTextScan
 	// pipeline is the rule list of compat and strict that of strict (SPEC 4.10). PII hits are collected separately.
 	pipeline   []pipelineEntry
 	strict     []pipelineEntry
@@ -117,7 +116,7 @@ func newEngine(spec *loadedSpec) (*engine, error) {
 	}
 	ids := spec.algorithms.RuleIDs
 	failures := []string{ids.SizeLimit, ids.DepthLimit, ids.Circular, ids.Failed, ids.Error}
-	e := &engine{spec: spec, placeholders: found, failureIDs: toSet(failures), scanJSON: scanJSONText}
+	e := &engine{spec: spec, placeholders: found, failureIDs: toSet(failures)}
 	e.whitespace = b.class("[{{WS}}]")
 	e.evidence = newEvidence(b, found, e.whitespace)
 	e.keys = newKeyNames(&spec.keys, found)
@@ -369,7 +368,7 @@ func (e *engine) detect(t *text, opts detectOpts, full ...hit) []hit {
 			}
 		}
 	}
-	if spans := e.mnemonic.scan(t, mergeHits(hits), e.scanJSON); len(spans) != 0 {
+	if spans := e.mnemonic.scan(t, mergeHits(hits)); len(spans) != 0 {
 		mnemonicHits := make([]hit, 0, len(spans)+len(hits)-piiStart)
 		for _, s := range spans {
 			mnemonicHits = append(mnemonicHits, hit{id: e.mnemonic.id, start: s.start, end: s.end})

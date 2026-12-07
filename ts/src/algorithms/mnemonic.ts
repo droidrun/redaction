@@ -1,4 +1,4 @@
-import { jsonScanFor, type JsonScan } from '../json-tokens.js';
+import { jsonScanFor, labelValueEnd, type JsonScan, type JsonTokens } from '../json-tokens.js';
 import { placeholderEndAt } from '../placeholder.js';
 import { charTest, compile, foldLower, runEnd, type Range } from '../portable.js';
 import { ALGORITHMS_SPEC, type Rule } from '../spec.js';
@@ -49,7 +49,7 @@ const QUOTED_KEY = {
 };
 // Whole JSON keys are exact. Heuristic raw-text lookahead has a fixed window per candidate.
 const KEY_LOOKAHEAD = 256;
-type JsonBoundaries = { keyStarts: Set<number>; stringEnds: Set<number>; booleanStarts: Set<number> };
+type JsonBoundaries = { scan: JsonTokens; keyStarts: Set<number>; stringEnds: Set<number>; booleanStarts: Set<number> };
 
 /** A keyed atom may contain nonwords, but extension words must terminate at a gap or punctuation. */
 function scanWords(text: string, start: number, limit: number, parts: Range[], atLabel: (at: number) => boolean,
@@ -64,8 +64,7 @@ function scanWords(text: string, start: number, limit: number, parts: Range[], a
             plain = plainEnd(text, plain + 1, limit);
         }
         at = plain;
-        if (at >= limit || json?.booleanStarts.has(at) || placeholderEndAt(text, at) !== -1
-            || text.startsWith('REDACTED:', at) || atLabel(at)) break;
+        if (at >= limit || json?.booleanStarts.has(at) || atLabel(at)) break;
         const end = wordEnd(text, at, limit);
         const word = text.slice(at, end);
         if (bip39Word(word) === undefined) break;
@@ -127,10 +126,10 @@ export function prepareMnemonic(rule: MnemonicRule) {
             if (match.index > 0 && blocksBefore(text[match.index - 1] as string)) continue;
             if (json === undefined) {
                 json = null;
-                const tokens = (scanJson ?? jsonScanFor(text))()?.tokens;
-                if (tokens) {
-                    json = { keyStarts: new Set(), stringEnds: new Set(), booleanStarts: new Set() };
-                    for (const token of tokens) {
+                const scan = (scanJson ?? jsonScanFor(text))();
+                if (scan) {
+                    json = { scan, keyStarts: new Set(), stringEnds: new Set(), booleanStarts: new Set() };
+                    for (const token of scan.tokens) {
                         if (token.kind === 'boolean') json.booleanStarts.add(token.start);
                         if (token.kind !== 'string') continue;
                         const after = runEnd(text, token.end, (c) => ' \t\r\n'.includes(c));
@@ -167,6 +166,7 @@ export function prepareMnemonic(rule: MnemonicRule) {
                 }
                 limit = queryEnd;
             }
+            if (json) limit = Math.min(limit, labelValueEnd(text, json.scan, match.index));
             const afterLabel = match[0].slice(match[1]!.length).trimStart();
             const jsonKey = match[1]!.startsWith('"') && afterLabel[0] === ':' && afterLabel[1] !== '=';
             const parts: Range[] = [];

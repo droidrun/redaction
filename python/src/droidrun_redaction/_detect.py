@@ -3,6 +3,7 @@
 from typing import Any, NamedTuple
 
 from . import _full_rules, _iban, _mnemonic, _rules
+from ._json_text import JsonText
 from ._patterns import Range
 from ._placeholder import build_read_placeholder
 from ._spec import ALGORITHMS, RULES, SpecError, strict_rules
@@ -134,7 +135,7 @@ def _collect_pii(units: str) -> list[Hit]:
     return hits
 
 
-def detect(units: str, options: Detect, full: tuple[Hit, ...] | list[Hit], tokens: list[Range] | None) -> list[Hit]:
+def detect(units: str, options: Detect, full: tuple[Hit, ...] | list[Hit], json_text: JsonText | None) -> list[Hit]:
     """The merged hits of the standard rules of `options` over the whole unit string."""
     if len(units) < scan_floor(options):
         return []
@@ -143,7 +144,7 @@ def detect(units: str, options: Detect, full: tuple[Hit, ...] | list[Hit], token
     selected = tuple((start, end) for _, start, end in merge_hits([*full, *hits, *pii]))
     mnemonic = [
         (_MNEMONIC_RULE["id"], start, end)
-        for start, end in _MNEMONIC(units, selected, tokens or [])
+        for start, end in _MNEMONIC(units, selected, json_text)
     ]
     return merge_hits([*full, *hits, *mnemonic, *pii])
 

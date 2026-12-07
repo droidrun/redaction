@@ -4,7 +4,7 @@ import json
 from collections.abc import Callable
 
 from ._detect import Detect, Hit, detect, detect_full_rules, merge_hits, scan_floor, splice
-from ._json_text import json_scalar_hits, json_tokens
+from ._json_text import json_tokens, widen_json_hits
 from ._placeholder import build_read_placeholder
 from ._spec import ALGORITHMS
 from ._units import to_units
@@ -19,15 +19,15 @@ def scan_units(units: str, options: Detect, full: tuple[Hit, ...] | list[Hit] = 
     """The unit string with its secrets replaced, and the hits (no length cap here)."""
     if len(units) < scan_floor(options):
         return units, []
-    tokens = json_tokens(units)
-    hits = detect(units, options, full, tokens)
+    json_text = json_tokens(units)
+    hits = detect(units, options, full, json_text)
     if not hits:
         return units, hits
-    if tokens is None:
+    if json_text is None:
         return splice(units, hits), hits
-    quoted = json_scalar_hits(units, [(start, end) for _, start, end in hits], tokens)
-    if quoted is not None:
-        return splice(units, hits, quoted), hits
+    widened = widen_json_hits(units, hits, json_text)
+    if widened is not None:
+        return splice(units, *widened), hits
     rule_id = RULE_IDS["error"]
     return json.dumps(build_read_placeholder(rule_id)), [(rule_id, 0, len(units))]
 

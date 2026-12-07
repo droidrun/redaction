@@ -1,5 +1,10 @@
 package redaction
 
+import (
+	"slices"
+	"sort"
+)
+
 type jsonBoundary uint8
 
 const (
@@ -11,11 +16,13 @@ const (
 type jsonTextScan struct {
 	boundaries      map[int]jsonBoundary
 	tokens, escapes []span
+	// containers maps each `{` or `[` to the offset just after its matching bracket.
+	containers map[int]int
 }
 
-func (t *text) wholeJSON(scan func(*text) *jsonTextScan) *jsonTextScan {
+func (t *text) wholeJSON() *jsonTextScan {
 	if !t.jsonScanned {
-		t.jsonScan = scan(t)
+		t.jsonScan = scanJSONText(t)
 		t.jsonScanned = true
 	}
 	return t.jsonScan
@@ -27,8 +34,18 @@ func scanJSONText(t *text) *jsonTextScan {
 		return nil
 	}
 	units := t.units
-	scan := &jsonTextScan{boundaries: make(map[int]jsonBoundary)}
+	scan := &jsonTextScan{boundaries: make(map[int]jsonBoundary), containers: make(map[int]int)}
+	var open []int
 	for start, end := nextJSONToken(units, 0, &scan.escapes); start < len(units); start, end = nextJSONToken(units, end, &scan.escapes) {
+		switch units[start] {
+		case '{', '[':
+			open = append(open, start)
+			continue
+		case '}', ']':
+			scan.containers[open[len(open)-1]] = end
+			open = open[:len(open)-1]
+			continue
+		}
 		scan.tokens = append(scan.tokens, span{start, end})
 		switch units[start] {
 		case '"':
@@ -47,7 +64,7 @@ func scanJSONText(t *text) *jsonTextScan {
 	return scan
 }
 
-// nextJSONToken returns the next string or scalar window in validated JSON.
+// nextJSONToken returns the next string, scalar or bracket window in validated JSON.
 func nextJSONToken(units []uint16, at int, escapes *[]span) (start, end int) {
 	for ; at < len(units); at++ {
 		switch units[at] {
@@ -66,6 +83,8 @@ func nextJSONToken(units []uint16, at int, escapes *[]span) (start, end int) {
 				}
 			}
 			return at, end + 1
+		case '{', '[', '}', ']':
+			return at, at + 1
 		case 't', 'n':
 			return at, at + 4
 		case 'f':
@@ -94,50 +113,147 @@ func validJSONText(data []byte) bool {
 	return p.at == len(data)
 }
 
-// spliceJSONText handles a validated source: string-content hits cannot split an
-// escape, and scalar hits must match a complete token. All others cross syntax.
+// jsonHit is a hit grown to the JSON syntax unit it touches.
+type jsonHit struct {
+	hit
+	// content is true for a range inside a string, false for a whole scalar or container value.
+	content bool
+}
+
+// widenJSONHits grows each hit of a validated source (SPEC 9.1): string content stays content and
+// cannot split an escape, a scalar or container becomes the whole value. It reports false when one
+// hit spans two values.
+func widenJSONHits(units []uint16, hits []hit, scan *jsonTextScan) ([]jsonHit, bool) {
+	var widened []jsonHit
+	at := 0
+	for _, h := range hits {
+		for at < len(scan.tokens) && scan.tokens[at].end <= h.start {
+			at++
+		}
+		next, ok := scan.widen(units, h, at)
+		if !ok {
+			return nil, false
+		}
+		if next.start == next.end {
+			continue
+		}
+		if last := len(widened) - 1; last >= 0 && next.start <= widened[last].end {
+			widened[last].end = max(widened[last].end, next.end)
+			continue
+		}
+		widened = append(widened, next)
+	}
+	return widened, true
+}
+
+// widen grows one hit; at is the first token that ends after the hit starts. An empty result holds
+// no value text.
+func (s *jsonTextScan) widen(units []uint16, h hit, at int) (jsonHit, bool) {
+	if at == len(s.tokens) || s.tokens[at].start > h.start {
+		return s.widenSyntax(units, h)
+	}
+	token := s.tokens[at]
+	if s.reachesNextToken(token.end, h.end) {
+		return jsonHit{}, false
+	}
+	if units[token.start] != '"' {
+		return jsonHit{hit{h.id, token.start, token.end}, false}, true
+	}
+	start, end := max(h.start, token.start+1), min(h.end, token.end-1)
+	if escape, split := s.splitEscape(start); split {
+		start = escape.start
+	}
+	if escape, split := s.splitEscape(end); split {
+		end = escape.end
+	}
+	return jsonHit{hit{h.id, start, max(start, end)}, true}, true
+}
+
+// widenSyntax grows a hit that starts between tokens: at a `{` or `[` it replaces the whole value,
+// otherwise it may only hold syntax without a bracket that opens a value.
+func (s *jsonTextScan) widenSyntax(units []uint16, h hit) (jsonHit, bool) {
+	if close, ok := s.containers[h.start]; ok {
+		return jsonHit{hit{h.id, h.start, close}, false}, !s.reachesNextToken(close, h.end)
+	}
+	if s.reachesNextToken(h.start, h.end) || slices.ContainsFunc(units[h.start:h.end], isJSONOpen) {
+		return jsonHit{}, false
+	}
+	return jsonHit{hit{h.id, h.start, h.start}, true}, true
+}
+
+func isJSONOpen(unit uint16) bool { return unit == '{' || unit == '[' }
+
+// reachesNextToken reports whether a hit ending at end reaches the first token at or after valueEnd.
+func (s *jsonTextScan) reachesNextToken(valueEnd, end int) bool {
+	next := sort.Search(len(s.tokens), func(i int) bool { return s.tokens[i].start >= valueEnd })
+	return next < len(s.tokens) && s.tokens[next].start < end
+}
+
+// splitEscape returns the escape sequence that has the offset strictly inside it.
+func (s *jsonTextScan) splitEscape(at int) (span, bool) {
+	index := sort.Search(len(s.escapes), func(i int) bool { return s.escapes[i].start >= at }) - 1
+	if index < 0 || s.escapes[index].end <= at {
+		return span{}, false
+	}
+	return s.escapes[index], true
+}
+
+// labelValueEnd is where the JSON value that owns a label found at the offset ends: the string the
+// label sits in (its content), or the whole value after the label's own key.
+func (s *jsonTextScan) labelValueEnd(units []uint16, at int) int {
+	index := sort.Search(len(s.tokens), func(i int) bool { return s.tokens[i].start > at }) - 1
+	if index < 0 || units[s.tokens[index].start] != '"' || at >= s.tokens[index].end {
+		return len(units)
+	}
+	token := s.tokens[index]
+	if at > token.start {
+		return token.end - 1
+	}
+	value := token.end
+	for value < len(units) && jsonSpace(units[value]) {
+		value++
+	}
+	if value == len(units) || units[value] != ':' {
+		return token.end - 1
+	}
+	value++
+	for value < len(units) && jsonSpace(units[value]) {
+		value++
+	}
+	if close, ok := s.containers[value]; ok {
+		return close
+	}
+	return s.tokens[sort.Search(len(s.tokens), func(i int) bool { return s.tokens[i].start >= value })].end
+}
+
+// spliceJSONText replaces the widened hits of a validated source; only a hit that spans two values
+// is unsafe.
 func (e *engine) spliceJSONText(units []uint16, hits []hit, scan *jsonTextScan) ([]uint16, bool) {
-	var out []uint16
-	next, cursor, escapeAt := 0, 0, 0
-	for _, token := range scan.tokens {
-		if next == len(hits) {
+	widened, ok := widenJSONHits(units, hits, scan)
+	if !ok {
+		return nil, false
+	}
+	quoteValues := false
+	for _, unit := range units {
+		if !jsonSpace(unit) {
+			quoteValues = unit == '{' || unit == '['
 			break
 		}
-		start, at := token.start, token.end
-		inString := units[start] == '"'
-		if inString {
-			start++
-			at--
-		}
-
-		for next < len(hits) && hits[next].start < at {
-			h := hits[next]
-			if h.start < start || h.end > at || (!inString && (h.start != start || h.end != at)) {
-				return nil, false
-			}
-			for escapeAt < len(scan.escapes) && scan.escapes[escapeAt].end <= h.start {
-				escapeAt++
-			}
-			for escapeAt < len(scan.escapes) && scan.escapes[escapeAt].start < h.end {
-				escape := scan.escapes[escapeAt]
-				if escape.start < h.start || h.end < escape.end {
-					return nil, false
-				}
-				escapeAt++
-			}
-
-			out = append(out, units[cursor:h.start]...)
-			placeholder := appendString(nil, e.placeholders.readUnits(h.id))
-			if inString {
-				placeholder = placeholder[1 : len(placeholder)-1]
-			}
-			out = append(out, decodeUTF8(string(placeholder))...)
-			cursor = h.end
-			next++
-		}
 	}
-	if next != len(hits) {
-		return nil, false
+	var out []uint16
+	cursor := 0
+	for _, h := range widened {
+		out = append(out, units[cursor:h.start]...)
+		marker := e.placeholders.readUnits(h.id)
+		if h.content || quoteValues {
+			encoded := appendString(nil, marker)
+			if h.content {
+				encoded = encoded[1 : len(encoded)-1]
+			}
+			marker = decodeUTF8(string(encoded))
+		}
+		out = append(out, marker...)
+		cursor = h.end
 	}
 	return append(out, units[cursor:]...), true
 }
