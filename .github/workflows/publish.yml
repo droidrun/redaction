@@ -45,7 +45,7 @@ jobs:
         with:
           go-version: '1.26'
       - name: Setup pnpm
-        run: corepack enable && corepack prepare pnpm@10.18.1 --activate
+        run: corepack enable && corepack prepare pnpm@10.34.9 --activate
       - run: pnpm install --frozen-lockfile
       - name: Install tools
         working-directory: tools
@@ -99,7 +99,7 @@ jobs:
           registry-url: https://npm.pkg.github.com
           scope: '@droidrun'
       - name: Setup pnpm
-        run: corepack enable && corepack prepare pnpm@10.18.1 --activate
+        run: corepack enable && corepack prepare pnpm@10.34.9 --activate
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
       - run: pnpm publish --no-git-checks
