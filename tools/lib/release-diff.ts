@@ -312,6 +312,29 @@ function valueSpans(spans: Span[] | undefined, syntax: Syntax): Span[] {
     return kept;
 }
 
+/** The spans of a baseline cut at the end of the JSON token in which each starts: a string before its
+ *  closing quote, a number or literal at its end. What a range covers beyond that cut is over-redaction of
+ *  the last release (its hit ran out of the string over the next member), not a secret. A range that starts
+ *  between tokens is kept whole. */
+function cutAtToken(spans: Span[] | undefined, syntax: Syntax): Span[] | undefined {
+    if (spans === undefined) return undefined;
+    const cut = spans.map((span) => {
+        const end = syntax.tokenEnd[span.start] ?? -1;
+        return end === -1 ? span : { ...span, end: Math.min(span.end, end) };
+    });
+    return cut.filter((span) => span.start < span.end);
+}
+
+/** The coverage of the last release as the leak and relabel checks read it. */
+function cutCoverage(coverage: Coverage, syntax: Syntax | null): Coverage {
+    if (syntax === null) return coverage;
+    const spans = cutAtToken(coverage.get(TEXT_ATOM), syntax);
+    const cut: Coverage = new Map(coverage);
+    if (spans === undefined || spans.length === 0) cut.delete(TEXT_ATOM);
+    else cut.set(TEXT_ATOM, spans);
+    return cut;
+}
+
 /** True when `span` has a unit that `by` does not cover and that is value text of the document: structure
  *  and the backslash of an escape never count, every other unit counts on its own (the escaped character,
  *  each hex digit of a `u` escape). */
@@ -382,7 +405,8 @@ export function classify(input: unknown, baseline: unknown, candidate: unknown):
         return { cls: 'unaligned', rules: [], detail };
     }
     const syntax = typeof input === 'string' ? syntaxOf(input) : null;
-    const leak = suffixLeak(input, before, after) ?? lostAcross(before, after, input, syntax);
+    const seen = cutCoverage(before, syntax);
+    const leak = suffixLeak(input, before, after) ?? lostAcross(seen, after, input, syntax);
     if (leak !== null) return leak;
     const wider = lostAcross(after, before, input);
     if (wider !== null) return { ...wider, cls: 'widened' };
@@ -390,7 +414,7 @@ export function classify(input: unknown, baseline: unknown, candidate: unknown):
         const spans = coverage.get(atom);
         return labelsKey(syntax !== null && atom === TEXT_ATOM ? valueSpans(spans, syntax) : spans);
     };
-    const moved = atomsOf(before, after).filter((atom) => labels(before, atom) !== labels(after, atom));
+    const moved = atomsOf(seen, after).filter((atom) => labels(seen, atom) !== labels(after, atom));
     // The ranges and labels fix an output, apart from the quotes around a placeholder and the syntax of a
     // JSON document: equal ranges and labels are the same redaction.
     if (moved.length === 0) return null;

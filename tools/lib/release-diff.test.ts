@@ -350,3 +350,30 @@ test('a replaced key keeps its place among the keys', () => {
     expect(classify(input, inPlace, inPlace)).toBeNull();
     expect(classify(input, inPlace, moved)?.cls).toBe('unaligned');
 });
+
+test('a baseline range that ran out of its string over the next member is no leak beyond the string', () => {
+    const input = '{"a":"password=\\"abc","b":1}';
+    const baseline = '{"a":"password=\\"[REDACTED:generic-keyword]';
+    const clamped = '{"a":"password=\\"[REDACTED:generic-keyword]","b":1}';
+    expect(classify(input, baseline, clamped)).toBeNull();
+});
+
+test('the units of the starting string still count', () => {
+    const input = '{"a":"password=\\"abc","b":1}';
+    const baseline = '{"a":"password=\\"[REDACTED:generic-keyword]';
+    const showsValue = '{"a":"password=\\"abc[REDACTED:generic-keyword]';
+    expect(classify(input, baseline, showsValue)?.cls).toBe('leak');
+});
+
+test('a baseline range that ran out of a number is cut at the number', () => {
+    const input = '{"a":1,"b":"x"}';
+    const baseline = '{"a":[REDACTED:k]';
+    expect(classify(input, baseline, '{"a":[REDACTED:k],"b":"x"}')).toBeNull();
+    expect(classify(input, baseline, input)?.cls).toBe('leak');
+});
+
+test('a baseline range that starts between the values is not cut', () => {
+    const input = '{"a":1,"b":"x"}';
+    const baseline = '{"a":1[REDACTED:k]';
+    expect(classify(input, baseline, input)?.cls).toBe('leak');
+});
