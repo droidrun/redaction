@@ -317,7 +317,7 @@ semantics are in [`../spec/SPEC.md`](../spec/SPEC.md).
 
 ## Development and release
 
-Requires Node.js 22 or later, pnpm 10.18.1, and Bun for tests. Run the commands in this directory
+Requires Node.js 22 or later, pnpm 10.34.9, and Bun for tests. Run the commands in this directory
 (`ts/`).
 
 ```sh
