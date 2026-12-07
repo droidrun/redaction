@@ -4,7 +4,7 @@
 
 ### Breaking
 
-- Text that is valid JSON as a whole stays valid JSON after redaction. The placeholder of a scalar is quoted when the top-level value is an object or array: `{"password":123456}` becomes `{"password":"[REDACTED:generic-keyword]"}`. A hit at the `{` or `[` of a value replaces that whole value (`{"auth":{"type":"bearer"},"ok":1}` becomes `{"auth":"[REDACTED:generic-keyword]","ok":1}`), a hit in part of a number replaces the whole number, and a hit that ends inside an escape covers the escape. A hit that starts inside a string stays in that string's content, also when it runs past the closing quote. `[REDACTED:error]` remains only when one hit that starts outside a string spans two values.
+- Text that is valid JSON as a whole stays valid JSON after redaction. The placeholder of a scalar is quoted when the top-level value is an object or array: `{"password":123456}` becomes `{"password":"[REDACTED:generic-keyword]"}`. A hit at the `{` or `[` of a value replaces that whole value (`{"auth":{"type":"bearer"},"ok":1}` becomes `{"auth":"[REDACTED:generic-keyword]","ok":1}`), a hit in part of a number replaces the whole number, and a hit that ends inside an escape covers the escape. A hit that starts inside a string stays in that string's content, also when it runs past the closing quote; each string that such a hit ran over is scanned on its own. `[REDACTED:error]` remains only when one hit that starts outside a string spans two values.
 - A bare number as text, and a card number in a string leaf of the JSON walker, gets the plain placeholder without quotes: `4111111111111111` becomes `[REDACTED:card]`.
 - Mnemonic detection now runs in default TypeScript `compat` mode without `pii`. Before: `mnemonic: my wallet backup` stayed visible. After: `mnemonic: [REDACTED:mnemonic]`.
 
@@ -18,6 +18,15 @@
   Letters followed only by digits also stay visible after every `code:` label, not only a bare `Code:`: `verification code: XY123456` and `Your code: AB1234` are not masked.
 - Localized password keys use NFC and case mapping. The standard-tier `mnemonic` rule covers keyed BIP39 lists, including inline arrays, and bare BIP39 runs or checksum-valid windows. Phrase labels also accept joined, snake-case and kebab-case forms. In valid JSON a label scans only the value that holds it, so `[{"mnemonic":"pipe"},"address"]` keeps `"address"`.
 - The BIP39 wordlist is noted in `THIRD_PARTY_NOTICES.md`. Limits are documented in the README and SPEC §15.
+
+### Now visible
+
+These inputs were masked by 0.4.1 and stay visible now, by design:
+
+- With `pii`, a date-shaped value after a code label (`verification code: 2026-12-02`, `code: 20261202`) stays visible in `strict`.
+- With `pii`, a numeric value after an error, invoice, order, Android version or device model code label stays visible (`HTTP error: Code: 482913`, `Invoice code: 482913`, `Android version code: 482913`, `Device model code: 482913`).
+- With `pii`, the IPv4 wildcard bind address `0.0.0.0` stays visible.
+- In text that is valid JSON, a hit no longer takes ordinary text and JSON syntax of the neighbouring values with it: 0.4.1 replaced a run across the closing quote of a string, the new output hides the secrets of the strings concerned and keeps the rest.
 
 ## 0.4.1 (2026-11-26)
 
