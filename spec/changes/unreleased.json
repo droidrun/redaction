@@ -147,12 +147,6 @@
     },
     {
       "class": "leak",
-      "mode": "strict",
-      "case": "json-text-466",
-      "reason": "Last release over-redaction across JSON values: the candidate hides every secret that the rules find in the strings concerned."
-    },
-    {
-      "class": "leak",
       "mode": "compat",
       "case": "json-text-497",
       "reason": "Last release over-redaction across JSON values: the candidate hides every secret that the rules find in the strings concerned."
@@ -177,12 +171,6 @@
     },
     {
       "class": "leak",
-      "mode": "strict",
-      "case": "json-text-663",
-      "reason": "Last release over-redaction across JSON values: the candidate hides every secret that the rules find in the strings concerned."
-    },
-    {
-      "class": "leak",
       "mode": "compat",
       "case": "json-text-740",
       "reason": "Last release over-redaction across JSON values: the candidate hides every secret that the rules find in the strings concerned."
@@ -202,7 +190,13 @@
     {
       "class": "unaligned",
       "mode": "strict",
-      "case": "json-text-501",
+      "case": "json-text-101",
+      "reason": "The output is valid JSON aligned to the input, but it mixes more quoted placeholders of whole strings and of replaced values than the gate can align."
+    },
+    {
+      "class": "unaligned",
+      "mode": "strict",
+      "case": "json-text-727",
       "reason": "The output is valid JSON aligned to the input, but it mixes more quoted placeholders of whole strings and of replaced values than the gate can align."
     },
     {
