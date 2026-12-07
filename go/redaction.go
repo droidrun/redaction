@@ -18,7 +18,8 @@ const (
 	// Strict never returns text that was not scanned: a cap, a limit or an internal failure gives
 	// a placeholder. It is the zero value.
 	Strict Mode = iota
-	// Compat reproduces the TypeScript package v0.2.0 for the standard tier.
+	// Compat keeps prior standard-tier formats, with the shared placeholder guard and the
+	// added mnemonic and localized key rules (SPEC 9).
 	Compat
 )
 
@@ -158,10 +159,11 @@ func (r *recorder) result() Result {
 
 // scanMode says how a text or a leaf is scanned: which tier, and what a failure or a size limit does.
 type scanMode struct {
-	tier     Tier
-	strict   bool
-	pii      bool
-	maxChars int
+	tier         Tier
+	strict       bool
+	pii          bool
+	maxChars     int
+	preserveJSON bool
 }
 
 func (e *engine) scanMode(opts Options, lim limits) scanMode {
@@ -175,20 +177,73 @@ func (m scanMode) detect() detectOpts {
 
 // scan scans a text of units in the given mode and returns it with the hits spliced.
 func (e *engine) scan(units []uint16, mode scanMode, rec *recorder) []uint16 {
-	switch {
-	case mode.tier == TierFull && mode.strict:
-		return e.redactFullStrict(units, mode.detect(), rec)
-	case mode.tier == TierFull:
-		return e.redactFullCompat(units, mode.detect(), rec)
+	t := newText(units)
+	opts := mode.detect()
+	capHit := mode.tier == TierFull && mode.strict && len(units) > e.spec.algorithms.Full.ScanCap
+	var raw []hit
+	fullTier := mode.tier == TierFull
+	if mode.tier == TierFull {
+		var finished bool
+		raw, finished = e.tryDetect(func() []hit {
+			return e.detectFullRaw(t, opts)
+		})
+		if !finished && !mode.strict {
+			fullTier = false
+			raw, finished = e.tryDetect(func() []hit { return e.detectRaw(t, opts) })
+		}
+		if !finished {
+			return e.errorText(rec)
+		}
+	} else {
+		raw = e.detectRaw(t, opts)
 	}
-	return e.redactUnits(units, mode.detect(), rec)
-}
+	hits := mergeHits(raw)
+	if capHit {
+		sizeLimit := e.spec.algorithms.RuleIDs.SizeLimit
+		hits = mergeHits(append(hits, hit{id: sizeLimit, start: e.spec.algorithms.Full.ScanCap, end: len(units)}))
+		rec.fail(sizeLimit)
+	}
+	if len(hits) == 0 {
+		return units
+	}
+	if mode.preserveJSON && !capHit {
+		if json := t.wholeJSON(); json != nil {
+			again := e.rescanSwallowed(units, sortedByStart(raw), json, opts, fullTier)
+			out, safe := e.spliceJSONText(units, append(raw[:len(raw):len(raw)], again...), json)
+			if !safe {
+				return decodeUTF8(string(appendString(nil, e.errorText(rec))))
+			}
+			if len(again) != 0 {
+				hits = mergeHits(append(hits[:len(hits):len(hits)], again...))
+			}
+			rec.addHits(hits)
+			return out
+		}
+	}
 
-// redactUnits scans a text of units with the standard rules and returns it with the hits spliced.
-func (e *engine) redactUnits(units []uint16, opts detectOpts, rec *recorder) []uint16 {
-	hits := e.detect(newText(units), opts)
 	rec.addHits(hits)
 	return e.splice(units, hits)
+}
+
+// rescanSwallowed runs the rules over each stretch that a hit ran over, on its own (SPEC 9.1), and
+// returns their hits at the offsets of the whole text.
+func (e *engine) rescanSwallowed(
+	units []uint16, ordered []hit, json *jsonTextScan, opts detectOpts, fullTier bool,
+) []hit {
+	var found []hit
+	for _, content := range json.swallowedRegions(units, ordered) {
+		part := newText(units[content.start:content.end])
+		var inner []hit
+		if fullTier {
+			inner = e.detectFullRaw(part, opts)
+		} else {
+			inner = e.detectRaw(part, opts)
+		}
+		for _, h := range inner {
+			found = append(found, hit{id: h.id, start: h.start + content.start, end: h.end + content.start})
+		}
+	}
+	return found
 }
 
 func unitsToString(units []uint16) string {
@@ -244,6 +299,7 @@ func (e *engine) redactText(s string, mode scanMode, rec *recorder) string {
 		rec.add(sizeLimit)
 		return e.placeholders.read(sizeLimit)
 	}
+	mode.preserveJSON = true
 	out := e.scan(units, mode, rec)
 	if len(rec.hits) == 0 && utf8.ValidString(s) {
 		return s

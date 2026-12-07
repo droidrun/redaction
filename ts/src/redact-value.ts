@@ -177,7 +177,7 @@ async function visitEntries(
             placeKey(out, placer, outKey, changed, child);
             continue;
         }
-        const childVerdict = strongerVerdict(verdict, keyVerdict(key));
+        const childVerdict = strongerVerdict(verdict, keyVerdict(key, child));
         placeKey(out, placer, outKey, changed, await visit(child, stats, opts, childVerdict));
     }
     return out;

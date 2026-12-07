@@ -16,18 +16,22 @@ type pipelineEntry struct {
 	scanner scanner
 }
 
+type piiEntry struct {
+	pipelineEntry
+	iban *ibanRule
+}
+
 // engine is the interpreter: the loaded spec, compiled once at start-up.
 type engine struct {
 	spec         *loadedSpec
 	placeholders *placeholders
 	evidence     *evidence
 	keys         *keyNames
-	// pipeline is the rule list of compat, strict that of strict (SPEC 4.10); the two PII lists are those
-	// followed by the rules of `pii`.
+	mnemonic     *mnemonicRule
+	// pipeline is the rule list of compat and strict that of strict (SPEC 4.10). PII hits are collected separately.
 	pipeline   []pipelineEntry
 	strict     []pipelineEntry
-	compatPII  []pipelineEntry
-	strictPII  []pipelineEntry
+	pii        []piiEntry
 	full       []pipelineEntry
 	letters    *letterTable
 	whitespace *unitSet
@@ -122,9 +126,6 @@ func newEngine(spec *loadedSpec) (*engine, error) {
 	if e.letters, err = parseLetters(spec.algorithms.Letters.Ranges); err != nil {
 		return nil, err
 	}
-	if e.pipeline, err = e.buildRules(b, spec.rules.Pipeline, e.standardKinds()); err != nil {
-		return nil, err
-	}
 	if err = e.buildModeRules(b); err != nil {
 		return nil, err
 	}
@@ -210,22 +211,61 @@ func (e *engine) fullKinds() map[string]ruleBuilder {
 	}
 }
 
-// buildModeRules builds the lists of the other modes and of `pii` (the list of compat is built).
+// buildModeRules builds the two standard modes, their shared mnemonic rule, and PII.
 func (e *engine) buildModeRules(b *builder) error {
 	rules := &e.spec.rules
-	raws, err := strictRules(rules.Pipeline, rules.Strict)
+	var standard []json.RawMessage
+	for _, raw := range rules.Pipeline {
+		var head ruleHead
+		if err := decodeRule(raw, &head); err != nil {
+			return err
+		}
+		if head.Kind != "mnemonic" {
+			standard = append(standard, raw)
+			continue
+		}
+		if e.mnemonic != nil {
+			return errSpecRejected
+		}
+		var err error
+		if e.mnemonic, err = e.newMnemonic(b, raw); err != nil {
+			return err
+		}
+	}
+	if e.mnemonic == nil {
+		return errSpecRejected
+	}
+	kinds := e.standardKinds()
+	var err error
+	if e.pipeline, err = e.buildRules(b, standard, kinds); err != nil {
+		return err
+	}
+	raws, err := strictRules(standard, rules.Strict)
 	if err != nil {
 		return err
 	}
-	if e.strict, err = e.buildRules(b, raws, e.standardKinds()); err != nil {
+	if e.strict, err = e.buildRules(b, raws, kinds); err != nil {
 		return err
 	}
-	piiRules, err := e.buildRules(b, rules.PII, e.standardKinds())
-	if err != nil {
-		return err
+	for _, raw := range rules.PII {
+		var head ruleHead
+		if err := decodeRule(raw, &head); err != nil {
+			return err
+		}
+		entry := piiEntry{pipelineEntry: pipelineEntry{id: head.ID}}
+		switch head.Kind {
+		case "iban":
+			entry.iban, err = e.newIBAN(b, raw)
+		case "regex":
+			entry.scanner, err = e.newRegexRule(b, raw)
+		default:
+			return errSpecRejected
+		}
+		if err != nil {
+			return err
+		}
+		e.pii = append(e.pii, entry)
 	}
-	e.compatPII = append(append([]pipelineEntry(nil), e.pipeline...), piiRules...)
-	e.strictPII = append(append([]pipelineEntry(nil), e.strict...), piiRules...)
 	return nil
 }
 
@@ -257,19 +297,6 @@ type detectOpts struct {
 	pii    bool
 }
 
-// rules is the rule list of the options: the list of the mode, then the rules of `pii` when asked for.
-func (e *engine) rules(opts detectOpts) []pipelineEntry {
-	switch {
-	case opts.strict && opts.pii:
-		return e.strictPII
-	case opts.strict:
-		return e.strict
-	case opts.pii:
-		return e.compatPII
-	}
-	return e.pipeline
-}
-
 // scanFloor is the shortest text (or object key) a scan looks at: none in strict or with `pii`, else
 // `text.minScanLength` (SPEC 4, 9.1).
 func (e *engine) scanFloor(opts detectOpts) int {
@@ -280,11 +307,67 @@ func (e *engine) scanFloor(opts detectOpts) int {
 }
 
 // detect is the standard tier on a whole text: every rule of the list in order, hits merged.
-func (e *engine) detect(t *text, opts detectOpts) []hit {
+func (e *engine) detect(t *text, opts detectOpts, full ...hit) []hit {
+	return mergeHits(e.detectRaw(t, opts, full...))
+}
+
+// detectRaw is `detect` before the merge: one hit per rule match, in rule order. A whole JSON text
+// widens each of them on its own (SPEC 9.1), so a merged span cannot hide a hit it absorbed.
+func (e *engine) detectRaw(t *text, opts detectOpts, full ...hit) []hit {
 	if t.length() < e.scanFloor(opts) {
 		return nil
 	}
-	return mergeHits(collectHits(e.rules(opts), t))
+	entries := e.pipeline
+	if opts.strict {
+		entries = e.strict
+	}
+	hits := append(full, collectHits(entries, t)...)
+	piiStart := len(hits)
+	if opts.pii {
+		whole := []span{{0, t.length()}}
+		segments := whole
+		for _, entry := range e.pii {
+			if entry.iban != nil {
+				var cursor int
+				segments = nil
+				for _, found := range entry.iban.scan(t) {
+					if cursor < found.start {
+						segments = append(segments, span{cursor, found.start})
+					}
+					hits = append(hits, hit{id: entry.id, start: found.start, end: found.end})
+					cursor = max(cursor, found.end)
+				}
+				if cursor < t.length() {
+					segments = append(segments, span{cursor, t.length()})
+				}
+				continue
+			}
+			numeric := entry.id == "phone" || entry.id == "card"
+			parts := whole
+			if numeric {
+				parts = segments
+			}
+			for _, part := range parts {
+				view := t
+				if part != whole[0] {
+					view = newText(t.units[part.start:part.end])
+				}
+				for _, found := range entry.scanner.scan(view) {
+					found.start += part.start
+					found.end += part.start
+					hits = append(hits, hit{id: entry.id, start: found.start, end: found.end})
+				}
+			}
+		}
+	}
+	if spans := e.mnemonic.scan(t, mergeHits(hits)); len(spans) != 0 {
+		mnemonicHits := make([]hit, 0, len(spans)+len(hits)-piiStart)
+		for _, s := range spans {
+			mnemonicHits = append(mnemonicHits, hit{id: e.mnemonic.id, start: s.start, end: s.end})
+		}
+		hits = append(hits[:piiStart], append(mnemonicHits, hits[piiStart:]...)...)
+	}
+	return hits
 }
 
 // collectHits runs every rule of the list over the text, in order, and tags each span with its rule.

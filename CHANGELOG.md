@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased
+
+### Breaking
+
+- Text that is valid JSON as a whole stays valid JSON after redaction. The placeholder of a scalar is quoted when the top-level value is an object or array: `{"password":123456}` becomes `{"password":"[REDACTED:generic-keyword]"}`. A hit at the `{` or `[` of a value replaces that whole value (`{"auth":{"type":"bearer"},"ok":1}` becomes `{"auth":"[REDACTED:generic-keyword]","ok":1}`), a hit in part of a number replaces the whole number, and a hit that ends inside an escape covers the escape. A hit that starts inside a string stays in that string's content, also when it runs past the closing quote; the text from that closing quote to the end of the member the hit ends in is scanned on its own, keys in place. `[REDACTED:error]` remains only when one hit that starts outside a string spans two values.
+- A bare number as text, and a card number in a string leaf of the JSON walker, gets the plain placeholder without quotes: `4111111111111111` becomes `[REDACTED:card]`.
+- Mnemonic detection now runs in default TypeScript `compat` mode without `pii`. Before: `mnemonic: my wallet backup` stayed visible. After: `mnemonic: [REDACTED:mnemonic]`.
+
+### Detection changes
+
+- Opt-in `pii` adds Luhn-checked cards starting with digits 2–6. Values immediately after `IMEI`, `ID` or `trace` stay visible.
+- Opt-in IBAN detection checks mod-97 and recognizes compact, space-grouped and hyphen-grouped values. Overlapping valid IBANs are masked together, and a valid IBAN no longer produces partial phone or card hits. A value with an IBAN shape and a bad checksum is no IBAN: its digits keep the phone and card hits of 0.4.1.
+- Opt-in `phone` covers `00`-prefixed international numbers and German national formats. `ip` covers IPv6 zone IDs such as `fe80::1%en0` and now leaves the IPv4 wildcard bind address `0.0.0.0` visible.
+- Opt-in `otp` recognizes codes before or after their context, including multilingual labels, and excludes date-shaped values. The bare-code rule leaves `Invoice code: 482913`, `Order code: 482913`, and `HTTP error: Code: 482913` visible. The addressed-code rule still masks `HTTP error: Your code: 482913`.
+- Bare alphanumeric `Code:` requires at least two uppercase ASCII letters and two digits. Error and exception labels suppress it. Letters followed only by digits, such as `ERR43` and `ARM32`, stay visible.
+  Letters followed only by digits also stay visible after every `code:` label, not only a bare `Code:`: `verification code: XY123456` and `Your code: AB1234` are not masked.
+- Localized password keys use NFC and case mapping. The standard-tier `mnemonic` rule covers keyed BIP39 lists, including inline arrays, and bare BIP39 runs or checksum-valid windows. Phrase labels also accept joined, snake-case and kebab-case forms. In valid JSON a label scans only the value that holds it, so `[{"mnemonic":"pipe"},"address"]` keeps `"address"`.
+- The BIP39 wordlist is noted in `THIRD_PARTY_NOTICES.md`. Limits are documented in the README and SPEC §15.
+
+### Now visible
+
+These inputs were masked by 0.4.1 and stay visible now, by design:
+
+- With `pii`, a date-shaped value after a code label (`verification code: 2026-12-02`, `code: 20261202`) stays visible in `strict`.
+- With `pii`, a numeric value after an error, invoice, order, Android version or device model code label stays visible (`HTTP error: Code: 482913`, `Invoice code: 482913`, `Android version code: 482913`, `Device model code: 482913`).
+- With `pii`, the IPv4 wildcard bind address `0.0.0.0` stays visible.
+- In text that is valid JSON, a hit no longer takes ordinary text and JSON syntax of the neighbouring values with it: 0.4.1 replaced a run across the closing quote of a string, the new output hides the secrets of the strings concerned and keeps the rest.
+
 ## 0.4.1 (2026-11-26)
 
 - Strict text redaction covers scheme-prefixed assignments and session IDs.

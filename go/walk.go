@@ -264,7 +264,9 @@ func (w *walker) scanUnits(units []uint16) (out []uint16) {
 			}
 		}()
 	}
-	return w.e.scan(units, w.mode, w.rec)
+	mode := w.mode
+	mode.preserveJSON = true
+	return w.e.scan(units, mode, w.rec)
 }
 
 // enter visits one value. A leaf is finished at once; a container opens a frame.
@@ -370,7 +372,12 @@ func (w *walker) step(top *frame) *frame {
 	if w.isSkipKey(entry.key) && entry.val.isPrimitive() {
 		return w.skipValue(top, entry.val)
 	}
-	childVerdict := strongerVerdict(top.verdict, w.e.keys.keyVerdict(entry.key))
+	var stringValue []uint16
+	if entry.val.kind == kindString {
+		stringValue = entry.val.str
+	}
+	verdict := w.e.stringKeyVerdict(entry.key, len(stringValue), unbounded, func(at int) uint16 { return stringValue[at] })
+	childVerdict := strongerVerdict(top.verdict, verdict)
 	return w.descend(top, entry.val, childVerdict)
 }
 

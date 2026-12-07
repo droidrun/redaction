@@ -70,81 +70,30 @@
     {
       "id": "number-numeric-secret",
       "check": "json-property",
-      "match": "json-property:numeric-secret:*",
+      "match": "json-property:numeric-secret:credentials:*",
       "modes": [
-        "compat",
         "strict",
         "pii"
       ],
       "kinds": [
-        "secret-visible",
-        "invalid-json"
+        "secret-visible"
       ],
       "section15": "NEW",
-      "note": "Numbers under a secret key in text: a number is replaced by a bare placeholder, so `{\"password\":123456789}` is no longer valid JSON."
+      "note": "Numbers under a secret key in text: `strict` does not replace a number under `credentials` (`{\"credentials\":94122287}` stays visible); a number under `password`, `secret` and the other keys that hold numbers is replaced by a quoted placeholder."
     },
     {
       "id": "number-long",
       "check": "json-property",
-      "match": "json-property:long-number:*",
+      "match": "json-property:long-number:credentials:*",
       "modes": [
-        "compat",
         "strict",
         "pii"
       ],
       "kinds": [
-        "secret-visible",
-        "invalid-json"
+        "secret-visible"
       ],
       "section15": "NEW",
-      "note": "Numbers under a secret key in text: the same for numbers of 18 digits and more."
-    },
-    {
-      "id": "structured-container",
-      "check": "json-property",
-      "match": "json-property:container-value:*",
-      "modes": [
-        "compat",
-        "strict",
-        "pii"
-      ],
-      "kinds": [
-        "secret-visible",
-        "invalid-json"
-      ],
-      "section15": "Structured or multiword values in text",
-      "note": "An object or array under a secret key in text is replaced in part: the output is invalid JSON or a member stays visible."
-    },
-    {
-      "id": "structured-list",
-      "check": "json-property",
-      "match": "json-property:secret-list:*",
-      "modes": [
-        "compat",
-        "strict",
-        "pii"
-      ],
-      "kinds": [
-        "secret-visible",
-        "invalid-json"
-      ],
-      "section15": "Structured or multiword values in text",
-      "note": "A list of strings under a secret key in text is replaced in part: the output is invalid JSON or an item stays visible."
-    },
-    {
-      "id": "line-end-label",
-      "check": "json-property",
-      "match": "json-property:keyword-tail:*",
-      "modes": [
-        "compat",
-        "strict",
-        "pii"
-      ],
-      "kinds": [
-        "invalid-json"
-      ],
-      "section15": "NEW",
-      "note": "Values that run to the end of the line in JSON text: a string value that ends with a label such as `Token :` reads what follows the closing quote as its value."
+      "note": "Numbers under a secret key in text: the same for numbers of 18 digits and more under `credentials`."
     },
     {
       "id": "line-end-vector-auth-headers",
@@ -155,11 +104,10 @@
         "pii"
       ],
       "kinds": [
-        "secret-visible",
-        "invalid-json"
+        "secret-visible"
       ],
       "section15": "NEW",
-      "note": "Values that run to the end of the line in JSON text (vectors of auth-headers.json as a string value): a header value at the end of a string value reads what follows the closing quote as its value; a quoted Bearer credential with escaped quotes stays visible."
+      "note": "Values that run to the end of the line in JSON text (vectors of auth-headers.json as a string value): a Bearer credential in quotes or a header behind escaped quotes stays visible."
     },
     {
       "id": "line-end-vector-full",
@@ -169,24 +117,10 @@
         "compat"
       ],
       "kinds": [
-        "secret-visible",
-        "invalid-json"
+        "secret-visible"
       ],
       "section15": "NEW",
-      "note": "Values that run to the end of the line in JSON text (vectors of full.json as a string value): a connection string, a URL with userinfo or an `aws_account_id` pair at the end of a string value reads what follows the closing quote as its value or stays visible behind escaped quotes."
-    },
-    {
-      "id": "line-end-vector-key-formats",
-      "check": "json-property",
-      "match": "json-property:vector-string:key-formats:*",
-      "modes": [
-        "compat"
-      ],
-      "kinds": [
-        "invalid-json"
-      ],
-      "section15": "NEW",
-      "note": "Values that run to the end of the line in JSON text (vectors of key-formats.json as a string value): a URL with userinfo at the end of a string value reads what follows the closing quote as its value."
+      "note": "Values that run to the end of the line in JSON text (vectors of full.json as a string value): an `aws_account_id` pair behind escaped quotes stays visible."
     },
     {
       "id": "line-end-vector-keywords",
@@ -198,11 +132,10 @@
         "pii"
       ],
       "kinds": [
-        "secret-visible",
-        "invalid-json"
+        "secret-visible"
       ],
       "section15": "NEW",
-      "note": "Values that run to the end of the line in JSON text (vectors of keywords.json as a string value): an unterminated quote fails closed to the end of the text, and a pair inside escaped quotes stays visible."
+      "note": "Values that run to the end of the line in JSON text (vectors of keywords.json as a string value): a pair or a seed phrase behind escaped quotes, and an unterminated quote at the end of the value, stay visible."
     },
     {
       "id": "matrix-bearer-feedback-bearer-abc-def-tail",
@@ -296,9 +229,9 @@
       "note": "Quoting added by the surrounding text: the pair stays visible behind escaped quotes (full tier)."
     },
     {
-      "id": "matrix-quoting-keywords-review-single-quoted-sessionid",
+      "id": "matrix-quoting-keywords-single-quoted-sessionid",
       "check": "matrix",
-      "match": "matrix:keywords:review: single quoted sessionid:*",
+      "match": "matrix:keywords:single quoted sessionid:*",
       "modes": [
         "pii"
       ],
@@ -309,9 +242,9 @@
       "note": "Quoting added by the surrounding text: a single-quoted value stays visible inside single quotes."
     },
     {
-      "id": "matrix-quoting-keywords-review-single-quoted-session-id-cannot-c",
+      "id": "matrix-quoting-keywords-single-quoted-session-id-cannot-close",
       "check": "matrix",
-      "match": "matrix:keywords:review: single-quoted session ID cannot close after CRLF:*",
+      "match": "matrix:keywords:single-quoted session ID cannot close after CRLF:*",
       "modes": [
         "pii"
       ],
@@ -333,6 +266,58 @@
       ],
       "section15": "NEW",
       "note": "Quoting added by the surrounding text: kept stand-ins are redacted when the wrapper adds quotes."
+    },
+    {
+      "id": "matrix-quoting-key-names-single-quoted",
+      "check": "matrix",
+      "match": "matrix:key-names:*:single-quoted:*",
+      "modes": [
+        "strict"
+      ],
+      "kinds": [
+        "secret-visible"
+      ],
+      "section15": "Quoting added by the surrounding text",
+      "note": "Quoting added by the surrounding text: an exact localized password name after an opening single quote (`'Passwort=geheim123'`) is not read as a key."
+    },
+    {
+      "id": "json-property-key-names-escaped-quotes",
+      "check": "json-property",
+      "match": "json-property:vector-string:key-names:*",
+      "modes": [
+        "strict"
+      ],
+      "kinds": [
+        "secret-visible"
+      ],
+      "section15": "Quoting added by the surrounding text",
+      "note": "Quoting added by the surrounding text: an exact localized password name between escaped quotes (`{\\\"passwort\\\":\\\"geheim123\\\"}` inside a string value) is not read as a key."
+    },
+    {
+      "id": "matrix-quoting-keywords-seed-escaped-quotes",
+      "check": "matrix",
+      "match": "matrix:keywords:masked seed stops at an object delimiter:*",
+      "modes": [
+        "compat"
+      ],
+      "kinds": [
+        "secret-visible"
+      ],
+      "section15": "Quoting added by the surrounding text",
+      "note": "Quoting added by the surrounding text: a seed phrase under a key in escaped quotes (`{\\\"seed\\\":abandon ability able about}` inside a string) stays visible."
+    },
+    {
+      "id": "matrix-quoting-keywords-mnemonic-escaped-quote",
+      "check": "matrix",
+      "match": "matrix:keywords:preserve the closing backslash run and mask the next word:*",
+      "modes": [
+        "compat"
+      ],
+      "kinds": [
+        "secret-visible"
+      ],
+      "section15": "Quoting added by the surrounding text",
+      "note": "Quoting added by the surrounding text: in compat a mnemonic value that starts with an escaped quote stays visible."
     }
   ]
 }

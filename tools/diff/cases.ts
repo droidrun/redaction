@@ -26,6 +26,8 @@ const SPEC = join(ROOT, 'spec');
 const MAX_UNITS = 300_000;
 const MIX_CASES = 3000;
 const MIX_SEED = 0xd1ff3;
+const JSON_TEXT_CASES = 800;
+const JSON_TEXT_SEED = 0xd1ff4;
 const ATTACK_SIZES = [2_000, 20_000];
 
 /** The full tier in compat mode has no length, depth or node limit (SPEC 9.4): a language may refuse the
@@ -152,6 +154,18 @@ function attackCases(): DiffCase[] {
     return cases;
 }
 
+const STRICT_PII_INPUTS = [
+    'Paid with 4111-1111-1111-1111; account DE89-3704-0044-0532-0130-00; Code: AB12CD; phone +44 7700 900123; seed: pipe, hour, maid',
+    {
+        log: 'IMEI 490154203237518; DE88-3704-0044-0532-0130-00; Exception Code: EX1234; phone 030 12345678',
+        seed: 'pipe, hour, maid',
+        recoveryPhrase: ['pipe', 'hour', 'maid'],
+    },
+    `${'seed: ["pipe", "hour", nope], Code: ABCD1; '.repeat(400)}\nseed: ["pipe", "hour", "maid"]`,
+    `${'DE89-3704-0044-0532-0130-0x0; trace #4111111111111111; Error: Code: EX1234; '.repeat(200)}\nDE89-3704-0044-0532-0130-00 4111111111111111`,
+    `mnemonic: pipe, ${`hour; 'maid' [able] `.repeat(1_000)}frown; status=ok`,
+];
+
 const ASTRAL = [
     '\u{1f600}',
     '\u{1f511}',
@@ -247,13 +261,47 @@ function contextCases(): DiffCase[] {
     }));
 }
 
+const JSON_TEXT_KEYS = [...SECRET_KEYS, ...NEUTRAL_KEYS, 'mnemonic', 'seed', 'tokens', 'auth', 'credentials', 'pin'];
+const JSON_TEXT_NUMBERS = [-12.5e3, 0.674, 12786e5, 123456789012345680, 4111111111111111, 1234, true, false, null];
+
+function jsonTextLeaf(rng: Rng, parts: readonly string[]): unknown {
+    const roll = rng();
+    if (roll < 0.15) return Math.floor(rng() * 10 ** (1 + Math.floor(rng() * 17)));
+    if (roll < 0.3) return pick(rng, JSON_TEXT_NUMBERS);
+    return mixText(rng, parts);
+}
+
+function jsonTextValue(rng: Rng, parts: readonly string[], depth: number): unknown {
+    const roll = rng();
+    if (depth === 0 || roll < 0.4) return jsonTextLeaf(rng, parts);
+    const length = 1 + Math.floor(rng() * 3);
+    if (roll < 0.7) return Array.from({ length }, () => jsonTextValue(rng, parts, depth - 1));
+    const entries = Array.from({ length }, () => [pick(rng, JSON_TEXT_KEYS), jsonTextValue(rng, parts, depth - 1)]);
+    return Object.fromEntries(entries);
+}
+
+/** Serialized JSON documents as texts: hits on whole values, on number tokens and inside escapes. */
+function jsonTextCases(): DiffCase[] {
+    const rng = mulberry32(JSON_TEXT_SEED);
+    const parts = pieces(rng);
+    return Array.from({ length: JSON_TEXT_CASES }, (_, i): DiffCase => {
+        const input = JSON.stringify(jsonTextValue(rng, parts, 4), null, i % 3 === 0 ? 1 : undefined);
+        return { id: `json-text-${i}`, family: 'json-text', kind: 'text', input, opts: { pii: i % 2 === 0 } };
+    });
+}
+
 export function allCases(): DiffCase[] {
+    const strictPii = STRICT_PII_INPUTS.map((input, index): DiffCase => ({
+        id: `strict-pii-${index}`, family: 'strict-pii', kind: kindOf(input), input, opts: { pii: true }, modes: ['strict'],
+    }));
     const cases = [
         ...corpusCases(),
         ...vectorCases(),
         ...fixtureCases(),
         ...attackCases(),
         ...mixCases(),
+        ...jsonTextCases(),
+        ...strictPii,
         ...contextCases(),
     ];
     const ids = new Set(cases.map((item) => item.id));

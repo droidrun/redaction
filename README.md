@@ -33,8 +33,9 @@ Secrets are replaced with a placeholder of the form `[REDACTED:<rule>]`, for exa
 - Tokens and API keys of common providers (the full tier): AWS, GitHub, GitLab, Slack, Stripe, OpenAI, Anthropic, npm, 1Password and more. The list is in [`spec/INVENTORY.md`](spec/INVENTORY.md).
 - Private keys (PEM blocks), credential URIs and database connection strings.
 - JWTs and `Authorization`, `Bearer`, `Basic` and `Token` header values.
-- `password=`-style pairs in text, and the values of secret-named JSON keys (`password`, `api_key`, `x-auth-token`, `clientSecret`, …). Counts such as `max_tokens` stay.
-- With the opt-in `pii` option: email addresses, phone numbers, IP addresses and OTP codes.
+- `password=`-style pairs in text, including localized keys such as `passwort`, `kennwort` and `contraseña`, and the values of secret-named JSON keys (`password`, `api_key`, `x-auth-token`, `clientSecret`, …). Counts such as `max_tokens` stay.
+- Seed phrases: keyed `mnemonic` and `seed phrase` values, `seed` only when followed by leading BIP39 words, and BIP39 runs or checksum-valid windows.
+- With the opt-in `pii` option: email addresses, card numbers (Luhn), IBANs (mod-97), phone numbers including `00`-prefixed and German national forms, IP addresses including IPv6 zone IDs, and OTP codes before or after their code label.
 
 ## Install
 
@@ -132,18 +133,22 @@ out, _, err := redaction.RedactJSON([]byte(`{"user":"ann","api_key":"k-123","max
 
 | Option | What it does | Spec |
 |---|---|---|
-| `compat` mode | Output of release 0.2.0. Default in TypeScript. The full tier falls back to the standard rules if it fails. | [§9](spec/SPEC.md#9-tiers-and-modes) |
+| `compat` mode | Keeps legacy failure and limit behavior; this release also masks seed phrases. Default in TypeScript. The full tier falls back to the standard rules if it fails. | [§9](spec/SPEC.md#9-tiers-and-modes) |
 | `strict` mode | Never returns text that was not scanned; anything it cannot scan becomes a placeholder. Default in Python and Go, an option in TypeScript. | [§9](spec/SPEC.md#9-tiers-and-modes) |
 | Standard tier (sync) | The core rules, for logs, spans and hot paths. | [§4](spec/SPEC.md#4-detection) |
 | Full tier (async in TypeScript) | The standard rules plus the ported secretlint preset: provider tokens, private keys, connection strings. | [§4.11–4.17](spec/SPEC.md#411-token-full-tier) |
-| `pii` | Off by default. Also redacts emails, phone numbers, IP addresses and OTP codes. | [§9.5](spec/SPEC.md#95-the-pii-option) |
+| `pii` | Off by default. This release also redacts cards, IBANs, 00-prefixed and German national phones, IPv6 zone IDs, and OTP codes on either side of code labels, alongside emails, phones and IP addresses. | [§9.5](spec/SPEC.md#95-the-pii-option) |
 | Size limits | Text, node and depth limits. Input over a limit becomes `[REDACTED:size-limit]`; the full-tier rules scan the first 2,000,000 characters. | [§9.1](spec/SPEC.md#91-text-standard-tier) |
 
 ## Limits
 
 - Detection is based on patterns and key names. It is best effort and not a data-loss-prevention guarantee: a secret in a format no rule knows, or in prose, can be missed.
 - Not a PII class today: IMEI, GPS coordinates, postal addresses, dates of birth and national IDs. Names are not detected either.
+- Seed phrases split over lines, numbered, or separated by hyphens or nonbreaking spaces may be missed or only partly masked.
+- Cards and IBANs grouped with nonbreaking spaces, dots or newlines may be missed. `payment for order 4111111111111111` stays visible because `order` suppresses the card rule.
+- Compound localized password keys (`DB_PASSWORT`, `neuesPasswort`) and ASCII spellings (`haslo`, `sifre`, `contrasena`) may be missed.
 - Input over a size limit is redacted with `[REDACTED:size-limit]` instead of being passed on unscanned. The limits and their defaults are in each package README.
+- Known misses are listed in [TypeScript limits](ts/README.md#limits) and [SPEC §15](spec/SPEC.md#15-known-portability-risks).
 - Report a miss privately, as described in [`SECURITY.md`](SECURITY.md).
 
 ## How it works

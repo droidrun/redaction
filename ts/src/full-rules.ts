@@ -6,7 +6,7 @@
  */
 import { FULL_KINDS } from './algorithms/full-registry.js';
 import { collectHits, prepareRules } from './algorithms/registry.js';
-import { dedupeRanges, type Hit } from './hits.js';
+import type { Hit } from './hits.js';
 import { registerFullKeyDetectors } from './key-detectors.js';
 import { ALGORITHMS_SPEC, RULES_SPEC } from './spec.js';
 import { detectSyncHits, scanFloor, type DetectOpts } from './sync-rules.js';
@@ -29,7 +29,7 @@ export function withLegacyId(hit: Hit): Hit {
  *  the standard rules, no windows (a key is at most `sync.maxKeyChars` long). */
 export function detectFullTierKeyHits(key: string, opts: DetectOpts = {}): Hit[] {
     if (key.length < scanFloor(opts)) return [];
-    return dedupeRanges([...detectFullHits(key).map(withLegacyId), ...detectSyncHits(key, opts)]);
+    return detectSyncHits(key, opts, detectFullHits(key).map(withLegacyId));
 }
 
 registerFullKeyDetectors((opts) => (key) => detectFullTierKeyHits(key, opts));

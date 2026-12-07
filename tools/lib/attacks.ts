@@ -125,6 +125,15 @@ const FIXED_UNITS = [
     'code 1',
     'version ',
     'error code ',
+    'DE00 0000 0000 0000 0000 00 ',
+    'TR00 DE89 3704 0044 0532 0130 00 ',
+    '4111 1111 1111 1112 ',
+    '0049 0000 0000 0000 ',
+    'fe80::1%en0.',
+    'OTP code: [REDACTED:secret]482913 ',
+    'mot de passe= ',
+    'seed="x" ',
+    'abandon ',
     // The full tier (SPEC 4.11 to 4.15): every algorithm gets its prefixes, its separators and the
     // repeated near-miss shapes that make a restart loop slow.
     'ghs_1_',

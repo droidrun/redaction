@@ -2,6 +2,8 @@ package redaction
 
 import (
 	"encoding/json"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -59,6 +61,11 @@ func TestRedactField(t *testing.T) {
 		{"json.Number elsewhere", "latency_ms", json.Number("42"), json.Number("42")},
 		{"number elsewhere", "latency_ms", 42, 42},
 		{"named string type", "password", nameString("hunter2xx"), "[REDACTED:key-context]"},
+		{"named seed string", "SEED", nameString("abandon ability able about"), "[REDACTED:key-context]"},
+		{"seed with whitespace", "seed", "\tAbandon  ability\table.", "[REDACTED:key-context]"},
+		{"seed with partial third word", "seed", "abandon ability able_suffix", "abandon ability able_suffix"},
+		{"ordinary seed stays", "seed", "abandon ability not-a-word", "abandon ability not-a-word"},
+		{"numeric seed stays", "seed", 42, 42},
 		{"bool stays", "password", true, true},
 		{"nil stays", "password", nil, nil},
 		{"struct stays", "password", attribute{"x"}, attribute{"x"}},
@@ -72,13 +79,53 @@ func TestRedactField(t *testing.T) {
 	}
 }
 
+func TestRedactFieldRejectsOversizedNoteBeforeAllocatingUnits(t *testing.T) {
+	maxChars := theEngine.limits(Options{}).maxChars
+	text := strings.Repeat("a", 3*maxChars+1)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	got := RedactField("note", text)
+	runtime.ReadMemStats(&after)
+	if got != "[REDACTED:size-limit]" {
+		t.Fatal("oversized field did not return the size-limit marker")
+	}
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated >= uint64(len(text)) {
+		t.Fatalf("oversized field allocated %d bytes; want less than the %d-byte input", allocated, len(text))
+	}
+}
+
+func TestRedactFieldRejectsOversizedSeed(t *testing.T) {
+	maxChars := theEngine.limits(Options{}).maxChars
+	spaces := strings.Repeat(" ", 3*maxChars+1)
+	for _, tc := range []struct{ name, value string }{
+		{"whitespace only", spaces},
+		{"valid prefix", "abandon ability able " + spaces},
+		{"seed words beyond character limit", strings.Repeat(" ", maxChars) + "abandon ability able"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := RedactField("seed", tc.value); got != "[REDACTED:size-limit]" {
+				t.Fatal("oversized seed did not return the size-limit marker")
+			}
+		})
+	}
+}
+
+func TestRedactFieldMasksPaddedMultilineSeed(t *testing.T) {
+	value := strings.Repeat(" ", 256) +
+		"abandon abandon abandon abandon abandon abandon\nabandon abandon abandon abandon abandon about"
+	if got := RedactField("seed", value); got != "[REDACTED:key-context]" {
+		t.Fatal("padded multiline seed did not return the key-context marker")
+	}
+}
+
 func TestRedactFieldAgreesWithRedactJSON(t *testing.T) {
 	members := map[string]string{
 		"password": `"hunter2xx"`, "max_tokens": `100`, "pin": `1234`,
-		"note": `"password=` + secretValue + `"`,
+		"note": `"password=` + secretValue + `"`, "seed": `"abandon ability able about"`,
 	}
 	values := map[string]any{
 		"password": "hunter2xx", "max_tokens": 100, "pin": 1234, "note": "password=" + secretValue,
+		"seed": "abandon ability able about",
 	}
 	for key, literal := range members {
 		out, _, err := RedactJSON([]byte(`{"`+key+`":`+literal+`}`), Options{})

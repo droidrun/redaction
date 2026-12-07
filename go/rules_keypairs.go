@@ -68,15 +68,65 @@ func (e *engine) newKeyPairs(b *builder, raw json.RawMessage) (scanner, error) {
 
 var backslashes = rangeSet(backslash, backslash)
 
-// keyBefore is the key that stands before the separator at `at`: spaces, an optional (escaped) quote, then up
-// to `keyMax` units of `keyChar`; ok is false when no key stands there.
-func (k *keyPairs) keyBefore(units []uint16, at int) (key span, ok bool) {
+// keyBefore finds the key before a separator, extending it only for an exact localized alias.
+// An empty span means there is no key or that it is owned by the mnemonic rule.
+func (k *keyPairs) keyBefore(units []uint16, at int) span {
 	end := labelStart(units, at, k.gap, unbounded)
+	var quote uint16
+	escaped := false
 	if end > 0 && k.quote.has(units[end-1]) {
+		quote = units[end-1]
+		quoteAt := end - 1
 		end = labelStart(units, end-1, backslashes, unbounded)
+		escaped = end != quoteAt
 	}
 	start := labelStart(units, end, k.keyChar, k.keyMax)
-	return span{start, end}, start != end
+	keys := k.e.keys
+	form := keys.exactKeyForm(units[start:end])
+	if keys.mnemonic[form] {
+		return span{}
+	}
+	if !escaped && keys.aliasesTails[form] {
+		if alias := k.localizedStart(units, span{start, end}, quote); alias >= 0 {
+			return span{alias, end}
+		}
+	}
+	if keys.localized[form] {
+		return span{}
+	}
+	return span{start, end}
+}
+
+func (k *keyPairs) localizedStart(units []uint16, token span, quote uint16) int {
+	floor := max(0, token.end-k.keyMax)
+	keys := k.e.keys
+	if quote != 0 {
+		for i := token.end - 1; i >= max(0, floor-1); i-- {
+			switch units[i] {
+			case quote:
+				if keys.localized[keys.exactKeyForm(units[i+1:token.end])] {
+					return i + 1
+				}
+				return -1
+			case '\r', '\n', '\u2028', '\u2029':
+				return -1
+			}
+		}
+		return -1
+	}
+	start := -1
+	for i := token.start; i >= floor; i-- {
+		if i > 0 {
+			before := units[i-1]
+			if k.keyChar.has(before) || before == '\'' || before == '’' {
+				continue
+			}
+		}
+		if keys.localized[keys.exactKeyForm(units[i:token.end])] {
+			start = i
+		}
+	}
+	return start
 }
 
 // isAuthorizationKey is true when the key, lower-cased without `-` and `_`, is a scheme key.
@@ -143,8 +193,8 @@ func (k *keyPairs) scan(t *text) []span {
 		}
 		matchStart, valueStart := loc[0], loc[1]
 		from = valueStart
-		key, hasKey := k.keyBefore(t.units, matchStart)
-		if !hasKey {
+		key := k.keyBefore(t.units, matchStart)
+		if key.start == key.end {
 			continue
 		}
 		verdict := k.e.keys.keyVerdict(t.units[key.start:key.end])

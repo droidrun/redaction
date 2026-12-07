@@ -17,6 +17,7 @@
  * Containers under a secret key are walked, never replaced wholesale.
  */
 import { splitKeyWords } from './algorithms/key-words.js';
+import { beginsWithBip39Words } from './algorithms/bip39.js';
 import { foldLower } from './portable.js';
 import { buildReadPlaceholder, literalSegments, PLACEHOLDER_RE } from './placeholder.js';
 import { ALGORITHMS_SPEC, KEYS_SPEC } from './spec.js';
@@ -46,6 +47,28 @@ const JOINED_SECRET_WORDS = new Set([
     ...KEYS_SPEC.joinedExtra,
 ]);
 const COUNT_WORDS = new Set(KEYS_SPEC.countWords);
+const LOCALIZED_PASSWORDS = new Set(KEYS_SPEC.localizedPasswords);
+const MNEMONIC_KEYS = new Set(KEYS_SPEC.mnemonicKeys);
+const MAX_EXACT_KEY_UNITS = 2 * Math.max(...[...LOCALIZED_PASSWORDS, ...MNEMONIC_KEYS].map((key) => key.length));
+
+export function exactKeyForm(key: string): string {
+    // SPEC 6: longer keys cannot match, and canonical ordering can be quadratic.
+    if (key.length > MAX_EXACT_KEY_UNITS) return '';
+    return key.normalize('NFC').replace(/[A-ZÑŁŞÖА-Яİ]/g, (char) => char === 'İ' ? 'i' : char.toLowerCase());
+}
+
+export function isLocalizedPassword(key: string): boolean {
+    return LOCALIZED_PASSWORDS.has(exactKeyForm(key));
+}
+
+export function isMnemonicKey(key: string): boolean {
+    return MNEMONIC_KEYS.has(exactKeyForm(key));
+}
+
+function isNewExactKey(key: string): boolean {
+    const form = exactKeyForm(key);
+    return LOCALIZED_PASSWORDS.has(form) || MNEMONIC_KEYS.has(form);
+}
 
 function matchesWord(word: string | undefined, expected: string, plural: boolean): boolean {
     return word === expected || (plural && word === `${expected}s`);
@@ -82,16 +105,18 @@ function matchKey(key: string, plural: boolean): boolean {
 /** True for names such as `apiKey`, `client_secret`, `DB-PASSWORD`, `x-auth-token`,
  *  `Set-Cookie`, `Proxy-Authorization`, `cardNumber`, `MYSQL_PWD`, `pin`, `tokens`. */
 export function isSecretKeyName(key: string): boolean {
-    return matchKey(key, true);
+    return isNewExactKey(key) || matchKey(key, true);
 }
 
 export type KeyVerdict = 'none' | 'string' | 'any';
 
 /** What a key makes of the values below it: nothing, strings, or strings and numbers. */
-export function keyVerdict(rawKey: string): KeyVerdict {
+export function keyVerdict(rawKey: string, value?: unknown): KeyVerdict {
     // A key that was redacted (it held a secret) is classified without its placeholders,
     // so a second pass gives the same verdict as the first.
     const key = rawKey.includes('[REDACTED') ? literalSegments(rawKey).join(' ') : rawKey;
+    if (key.length === 4 && foldLower(key) === 'seed' && typeof value === 'string' && beginsWithBip39Words(value)) return 'string';
+    if (isNewExactKey(key)) return 'any';
     if (!matchKey(key, true)) return 'none';
     if (!matchKey(key, false)) return 'string';
     return splitKeyWords(key).some((word) => COUNT_WORDS.has(word)) ? 'string' : 'any';

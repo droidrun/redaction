@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ._detect import Detect, Hit
-from ._keys import key_verdict, stronger_verdict
+from ._keys import field_key_verdict, stronger_verdict
 from ._placeholder import (
     NUMBER_MARK,
     PLACEHOLDER_MARK,
@@ -372,4 +372,4 @@ def walk_json(value: Any, state: WalkState) -> Any:
             else:
                 pending = (child, "none", top.depth + 1)
             continue
-        pending = (child, stronger_verdict(top.verdict, key_verdict(key)), top.depth + 1)
+        pending = (child, stronger_verdict(top.verdict, field_key_verdict(key, child, None)), top.depth + 1)

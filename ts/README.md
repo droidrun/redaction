@@ -118,6 +118,11 @@ Everything the sync path (and, inside it, the async path) detects:
   (`userpassword`, `secretkey`, `accesskeyid`), or is exactly `pwd`, `otp`, `totp`, `pin`, `cvv`,
   `cvc`, `sig`, `jwt`, `pass`, `auth`. Words match as such or as a plural, so `secretary`,
   `passwordless`, `tokenizer`, `passThrough` and the Twilio `sid` stay. `isSecretKeyName(key)` is exported, and so is `keyVerdict(key)`: `'none'`, `'string'` (strings are replaced, numbers stay: `max_tokens`, `tokens`) or `'any'` (numbers too: `pin`, `password`).
+- **Localized names and mnemonics**: Exact password names such as `Passwort`, `contraseña`, `mot de passe`, and
+  `пароль` are recognized in parsed JSON and strict text pairs. Mnemonic labels such as `mnemonic` and `seed phrase`
+  are recognized in both modes without `pii`. The bare `seed` key or label requires at least three leading BIP39 English words.
+  Maximal bare runs of exactly 12, 15, 18, 21 or 24 words are masked whole; longer, unsupported lengths are masked
+  only in checksum-valid windows.
 
 In `mode: 'strict'` the same key names also decide **text pairs** (`key: value`, `key=value`, `key => "value"`,
 `key := "value"`, also inside escaped JSON): a value under a key with an `any` verdict is redacted even when it is short
@@ -129,7 +134,7 @@ of another (`auth: password: hunter2`, YAML parents) is found. Strict also redac
 and the whole `Bearer` credential up to whitespace or a quote (`Bearer abc!defghijklmnop`, also `Bearer "abc"`). A text
 or key of any length is scanned. **`strict` redacts at least everything 0.3.0 `strict` redacted**: the 0.3.0 pair rules
 still run (`password: required` is redacted, as before), the new pair rule is added to them; the one exception is the
-separators `=>` and `:=`, where a stand-in value now stays. `compat` does none of this: its output is that of 0.2.0.
+separators `=>` and `:=`, where a stand-in value now stays. `compat` does not apply the strict pair rules above.
 
 What a secret-named key does to the value below it:
 
@@ -151,13 +156,15 @@ modes, also redacts, in prose and in JSON strings and keys:
 | rule id | what | stays |
 |---|---|---|
 | `email` | `person@example.com`, `A.B+tag@Example.CO.uk` | `react@18.2.0`, `icon@2x.png`, `user@localhost`, `pkg@1.2.3` |
-| `phone` | `+44 20 7946 0958`, `+33.1.99.00.12.34`, `+493023125123`, `(415) 555-0123`, `415-555-0123`, `020 7946 0958`, `01 99 00 12 34` | `Request ID 1234567890`, `/devices/1234567890`, `2026-11-19 10:00:59`, `v0.3.0` |
-| `ip` | IPv4 (`192.0.2.123`), IPv6 (`2001:db8::1`, `::ffff:abcd:1234`, `[fdab::cafe]:8080`); a port stays | `version 1.2.3.4`, `android 14.0.0.1`, `firmware 1.0.0.12`, `sdk 33.0.1.0`, `999.1.1.1`, `std::vector` |
-| `otp` | the digits after a code noun (`Your verification code is 482913`, `OTP code: 482913`, `验证码 482913`) | `error code 5000`, `exit code 1370`, `status code 404`, `response code 200000`, `postal code 941031`, `port 8080` |
+| `card` | `4111 1111 1111 1111` (13–19 digits, Luhn-valid), including `Order number: 4111111111111111` | Luhn-invalid numbers; `Invoice number: 4111111111111111` is excluded by the card rule |
+| `iban` | `DE89 3704 0044 0532 0130 00`, `DE89370400440532013000` (known country length and valid checksum) | Same shape with a bad checksum is no `iban` (`phone` and `card` may still match inside it) |
+| `phone` | `+44 20 7946 0958`, `004915123456789`, `(415) 555-0123`, `030 12345678`, `0151 23456789` | `Request ID 1234567890`, `/devices/1234567890`, `2026-11-19 10:00:59`, `v0.3.0` |
+| `ip` | IPv4 (`192.0.2.123`), IPv6 (`2001:db8::1`, `fe80::1%en0`, `[fdab::cafe]:8080`); a port stays | `0.0.0.0:8080`, `version 1.2.3.4`, `android 14.0.0.1`, `999.1.1.1`, `std::vector` |
+| `otp` | `Your code: 4821`, `G-482913 is your Google verification code`, `Tu código de verificación es 482913`, `Code: AB12CD` | `error code 5000`, `exit code 1370`, `status code 404`, `see code: main.ts`, `port 8080` |
 
-The placeholders are `[REDACTED:email]`, `[REDACTED:phone]`, `[REDACTED:ip]` and `[REDACTED:otp]`. With the option a text of any
+The placeholders use the rule ids in the table (for example, `[REDACTED:iban]`). With the option a text of any
 length is scanned (`a@b.xx`). Rules and limits (names, addresses, IDN emails, URL-encoded values and prose secrets such as
-`password hunter2` are not detected) are in [`../spec/SPEC.md`](../spec/SPEC.md) sections 4.19 to 4.22 and 15.
+`password hunter2` are not detected) are in [`../spec/SPEC.md`](../spec/SPEC.md) sections 4.19 to 4.24 and 15.
 `restoreRedacted` maps back keys redacted with the option.
 
 ### Sync API
@@ -304,7 +311,24 @@ semantics are in [`../spec/SPEC.md`](../spec/SPEC.md).
   run (fail closed for the sync formats, documented gap for full-tier-only formats).
 - Short, unlabeled passwords in free text are not detected; a secret-named key provides the context
   to redact such a value (in `compat` only for values with evidence of being secret; in `strict` for any value, see
-  the key names above). A secret after a word and no separator (`the password hunter2`) is a known gap.
+  the key names above). `password hunter2`, `my password is hunter2`, and `login with bob / hunter2` are not detected.
+- Raw text is not parsed as structured data. Secrets may remain in nested objects or arrays, next-line values,
+  triple-quoted strings, SQL-style doubled quotes, and unquoted multiword values such as
+  `password=correct horse battery staple`. Pass parsed JSON to `redactJsonValue` when available.
+- URL-encoded assignments (`token%3Dhunter2`) and standalone base64 of `password=hunter2` are not decoded.
+  Scheme-less proxy credentials (`proxy u123:pw987@1.2.3.4:1080`) are not recognized; SOCKS URI usernames stay.
+  Non-ASCII addresses such as `person@例子.测试` are not recognized as emails.
+- Bare mnemonic detection uses same-line BIP39 English word runs. A maximal run of exactly 12, 15, 18, 21 or
+  24 words is masked whole without a checksum check, so ordinary prose can match. For longer runs of unsupported
+  lengths, only checksum-valid windows of those sizes are masked.
+- Seed phrases split over lines, numbered, or separated by hyphens or nonbreaking spaces may be missed or only partly masked.
+- In text that is not whole JSON, a following quoted key starting with a BIP39 word may lose that word if its
+  assignment delimiter (`:` or `=`) falls outside the 256-UTF-16-unit lookahead, including any space
+  after the closing quote. Following keys in valid whole JSON are protected.
+- Escaped JSON labels such as `\"mnemonic\"` are not recognized as keyed labels in raw text. Parse or decode the payload first.
+- Cards and IBANs grouped with nonbreaking spaces, dots or newlines may be missed. `payment for order 4111111111111111`
+  stays visible because `order` suppresses the card rule.
+- Compound localized password keys (`DB_PASSWORT`, `neuesPasswort`) and ASCII spellings (`haslo`, `sifre`, `contrasena`) may be missed.
 - Keys are only scanned for secrets, not renamed otherwise; two keys that become the same
   placeholder collapse into one.
 - The sync path replaces a text or leaf over its limit whole; a restore cannot bring that back

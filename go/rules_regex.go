@@ -13,9 +13,12 @@ type filters struct {
 	statusWords     map[string]bool
 	ignoreSuffixes  [][]uint16
 	ignoreWords     map[string]bool
+	ignoreLabels    []string
 	wordGap         *unitSet
 	ignoreBefore    *unitSet
 	ignoreAfter     *unitSet
+	numericEdges    string
+	ignoreDate      bool
 	check           func(value []uint16) bool
 	placeholders    *placeholders
 }
@@ -29,11 +32,14 @@ type filterSpec struct {
 	IgnoreStatusWords bool     `json:"ignoreStatusWords"`
 	IgnoreSuffixes    []string `json:"ignoreSuffixes"`
 	IgnoreAfterWords  []string `json:"ignoreAfterWords"`
+	IgnoreAfterLabels []string `json:"ignoreAfterLabels"`
 	AfterGapClass     string   `json:"afterGapClass"`
 	IgnoreBeforeClass string   `json:"ignoreBeforeClass"`
 	IgnoreAfterClass  string   `json:"ignoreAfterClass"`
 	Check             string   `json:"check"`
 	MinColons         int      `json:"minColons"`
+	NumericEdges      string   `json:"numericEdges"`
+	IgnoreDate        bool     `json:"ignoreDate"`
 }
 
 // optionalClass is the class of a field that may be absent: nil when it is.
@@ -44,28 +50,60 @@ func (b *builder) optionalClass(template string) *unitSet {
 	return b.class(template)
 }
 
-// namedCheck is the check of a `regex` rule (SPEC 5.8); an unknown name stops the package at load time.
+// namedCheck is the check of a `regex` rule (SPEC 5.8–5.9); unknown names stop the package at load time.
 func (b *builder) namedCheck(spec filterSpec) func(value []uint16) bool {
 	switch spec.Check {
 	case "":
 		return nil
 	case "ipv6":
 		return func(value []uint16) bool { return isIpv6(unitsToString(value), spec.MinColons) }
+	case "ipv6-zone":
+		return func(value []uint16) bool {
+			for i, unit := range value {
+				if unit == '%' {
+					return isIpv6(unitsToString(value[:i]), spec.MinColons)
+				}
+			}
+			return false
+		}
+	case "otp-alphanumeric":
+		return func(value []uint16) bool {
+			letters, digits := 0, 0
+			letterAfterDigit := false
+			for _, unit := range value {
+				switch {
+				case unit >= 'A' && unit <= 'Z':
+					letters++
+					letterAfterDigit = letterAfterDigit || digits > 0
+				case digitSet.has(unit):
+					digits++
+				}
+			}
+			return letters >= 2 && digits >= 2 && letterAfterDigit
+		}
+	case "luhn":
+		return luhn
 	}
 	b.fail(errSpecRejected)
 	return nil
 }
 
 func (e *engine) newFilters(b *builder, spec filterSpec) filters {
+	if spec.NumericEdges != "" && spec.NumericEdges != "run" && spec.NumericEdges != "code" {
+		b.fail(errSpecRejected)
+	}
 	found := filters{
 		requireLiteral:  decodeUTF8(spec.RequireLiteral),
 		dropPlaceholder: spec.DropPlaceholder,
 		ignoreEquals:    asUnitLists(spec.IgnoreEquals),
 		ignoreSuffixes:  asUnitLists(spec.IgnoreSuffixes),
 		ignoreWords:     toSet(spec.IgnoreAfterWords),
+		ignoreLabels:    spec.IgnoreAfterLabels,
 		wordGap:         b.optionalClass(spec.AfterGapClass),
 		ignoreBefore:    b.optionalClass(spec.IgnoreBeforeClass),
 		ignoreAfter:     b.optionalClass(spec.IgnoreAfterClass),
+		numericEdges:    spec.NumericEdges,
+		ignoreDate:      spec.IgnoreDate,
 		check:           b.namedCheck(spec),
 		placeholders:    e.placeholders,
 	}
@@ -89,10 +127,28 @@ func (f *filters) endsWithSuffix(value []uint16) bool {
 
 // isAfterIgnoredWord is true when the word before the whole match is one of the listed words (SPEC 4.1).
 func (f *filters) isAfterIgnoredWord(units []uint16, match span) bool {
-	if len(f.ignoreWords) == 0 {
+	if len(f.ignoreWords) > 0 && f.ignoreWords[wordBefore(units, match.start, f.wordGap)] {
+		return true
+	}
+	if len(f.ignoreLabels) == 0 {
 		return false
 	}
-	return f.ignoreWords[wordBefore(units, match.start, f.wordGap)]
+	end := match.start
+	for end > 0 && match.start-end < 64 {
+		switch units[end-1] {
+		case ' ', '\t', ':', '=', '#':
+			end--
+			continue
+		}
+		break
+	}
+	for _, label := range f.ignoreLabels {
+		start := end - len(label)
+		if start >= 0 && (start == 0 || units[start-1] > 127 || !isWordByte(byte(units[start-1]))) && foldString(units[start:end]) == label {
+			return true
+		}
+	}
+	return false
 }
 
 // isPieceOfMore is true when the unit before the whole match is in `ignoreBeforeClass` or the unit after
@@ -127,6 +183,12 @@ func (f *filters) passes(t *text, candidate span, match span) bool {
 	if f.isAfterIgnoredWord(t.units, match) || f.isPieceOfMore(t.units, match) {
 		return false
 	}
+	if f.numericEdges != "" && numericFragment(t.units, candidate, f.numericEdges) {
+		return false
+	}
+	if f.ignoreDate && calendarDate(value, t.units[candidate.end:]) {
+		return false
+	}
 	if f.check != nil && !f.check(value) {
 		return false
 	}
@@ -159,6 +221,10 @@ func (e *engine) newRegexRule(b *builder, raw json.RawMessage) (scanner, error) 
 		search:  b.searcher(spec.Pattern),
 		group:   spec.Group,
 		filters: e.newFilters(b, spec.filterSpec),
+	}
+	if b.err == nil && spec.Check == "ipv6-zone" {
+		// The check itself requires %. Skip colon-heavy inputs that have no zone delimiter.
+		rule.search.needs = []string{"%"}
 	}
 	if spec.NotBefore != "" {
 		rule.notBefore = b.class(spec.NotBefore)

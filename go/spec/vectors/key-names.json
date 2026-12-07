@@ -459,6 +459,23 @@
       "expected": {
         "Bearer [REDACTED:auth-header]": 1
       }
-    }
+    },
+    {"name": "German password label", "input": "Passwort=geheim123", "mode": "strict", "expected": "Passwort=[REDACTED:generic-keyword]"},
+    {"name": "German password in raw JSON", "input": "{\"passwort\":\"geheim123\"}", "mode": "strict", "expected": "{\"passwort\":\"[REDACTED:generic-keyword]\"}"},
+    {"name": "German alternative label", "input": "Kennwort: geheim123", "mode": "strict", "expected": "Kennwort: [REDACTED:generic-keyword]"},
+    {"name": "Spanish label", "input": "contraseña: geheim123", "mode": "strict", "expected": "contraseña: [REDACTED:generic-keyword]"},
+    {"name": "canonical Unicode aliases", "input": {"CONTRASEÑA": "a", "mot de passe": "b", "senha": "c", "PAROLA D’ORDINE": "d", "ПАРОЛЬ": "e", "PasswortPolicy": "keep", "passwort_hint": "keep"}, "mode": "strict", "expected": {"CONTRASEÑA": "[REDACTED:key-context]", "mot de passe": "[REDACTED:key-context]", "senha": "[REDACTED:key-context]", "PAROLA D’ORDINE": "[REDACTED:key-context]", "ПАРОЛЬ": "[REDACTED:key-context]", "PasswortPolicy": "keep", "passwort_hint": "keep"}},
+    {"name": "Turkish dotted capital I", "input": "ŞİFRE=geheim123", "mode": "strict", "expected": "ŞİFRE=[REDACTED:generic-keyword]"},
+    {"name": "localized parsed key in default mode", "input": {"MOT DE PASSE": "a"}, "expected": {"MOT DE PASSE": "[REDACTED:key-context]"}},
+    {"name": "localized unquoted text label", "input": "set MOT DE PASSE: hunter2; parola d'ordine=geheim123; ПАРОЛЬ=secret123", "mode": "strict", "expected": "set MOT DE PASSE: [REDACTED:generic-keyword]; parola d'ordine=[REDACTED:generic-keyword]; ПАРОЛЬ=[REDACTED:generic-keyword]"},
+    {"name": "not localized key suffixes", "input": "not-passwort=keep; passwort_hint=keep; contraseñaSegura: keep", "mode": "strict", "expected": "not-passwort=keep; passwort_hint=keep; contraseñaSegura: keep"},
+    {"name": "quoted localized key is exact", "input": "{\"x passwort\":\"visible\",\"contraseÑa\":\"mask\"}", "mode": "strict", "expected": "{\"x passwort\":\"visible\",\"contraseÑa\":\"[REDACTED:generic-keyword]\"}"},
+    {"name": "Kelvin-sign key in raw JSON", "input": "{\"\u212aennwort\":\"abc\"}", "mode": "strict", "expected": "{\"\u212aennwort\":\"[REDACTED:generic-keyword]\"}"},
+    {"name": "Kelvin-sign key in parsed JSON", "input": {"\u212aennwort": "abc"}, "mode": "strict", "expected": {"\u212aennwort": "[REDACTED:key-context]"}},
+    {"name": "parsed diagnostic seed values", "input": {"seed": 42, "Seed": "ordinary value", "status": "keep"}, "expected": {"seed": 42, "Seed": "ordinary value", "status": "keep"}},
+    {"name": "parsed recovery seed and phrases", "input": {"seed": "abandon ability able about …", "recovery phrase": "unlisted content", "seed phrase": "unlisted content"}, "expected": {"seed": "[REDACTED:key-context]", "recovery phrase": "[REDACTED:key-context]", "seed phrase": "[REDACTED:key-context]"}},
+    {"name": "feedback guard: json-seed 01", "input": {"seed": 42}, "mode": "strict", "opts": {"pii": true}, "expected": {"seed": 42}},
+    {"name": "feedback guard: json-seed 01 (compat without PII)", "input": {"seed": 42}, "expected": {"seed": 42}},
+    {"name": "feedback guard: json-seed 02", "input": {"seed": "ordinary fixture text", "status": "loaded"}, "mode": "strict", "opts": {"pii": true}, "expected": {"seed": "ordinary fixture text", "status": "loaded"}}
   ]
 }
