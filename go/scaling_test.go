@@ -147,7 +147,7 @@ func TestAttackStringsRunMemoIsPerPart(t *testing.T) {
 
 func TestRejectedSeedAssignmentsScaleLinearly(t *testing.T) {
 	scan := func(input string) {
-		if got := theEngine.mnemonic.scan(textFromString(input), nil, scanJSONText); len(got) != 0 {
+		if got := theEngine.mnemonic.scan(textFromString(input), nil); len(got) != 0 {
 			t.Errorf("numeric seed assignments produced %d mnemonic hits", len(got))
 		}
 	}
@@ -162,7 +162,7 @@ func TestRejectedSeedAssignmentsScaleLinearly(t *testing.T) {
 
 func TestMnemonicWrappedListScalesLinearly(t *testing.T) {
 	scan := func(input string) {
-		if got := theEngine.mnemonic.scan(textFromString(input), nil, scanJSONText); len(got) != strings.Count(input, "[alpha]") {
+		if got := theEngine.mnemonic.scan(textFromString(input), nil); len(got) != strings.Count(input, "[alpha]") {
 			t.Errorf("unexpected mnemonic hit count: %d", len(got))
 		}
 	}

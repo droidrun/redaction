@@ -190,11 +190,14 @@ test('every corpus case gives the recorded result, except for the documented cha
             continue;
         }
         if (JSON_ESCAPE_CASES.includes(item.id)) {
-            const input = item.input as string;
-            const expected = { out: '"[REDACTED:error]"', hits: [['error', 0, input.length]] };
-            expect(() => JSON.parse(input)).not.toThrow();
-            expect(now.sync as unknown).toEqual(expected);
-            expect(now.async as unknown).toEqual(expected);
+            // The hit ends inside an escaped backslash: the whole escape is replaced, so no half escape stays.
+            const dropHalfEscape = ({ out, hits }: { out: unknown; hits: Outcome['hits'] }) => ({
+                out: (out as string).replace(']\\', ']'),
+                hits,
+            });
+            expect(() => JSON.parse(item.input as string)).not.toThrow();
+            expect(now.sync as unknown).toEqual(dropHalfEscape(item.sync));
+            expect(now.async as unknown).toEqual(dropHalfEscape(item.async));
             continue;
         }
         const expected = AWS_CORRECTION[item.id as keyof typeof AWS_CORRECTION];

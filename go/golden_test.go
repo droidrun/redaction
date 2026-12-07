@@ -218,7 +218,7 @@ func TestGoldenReplay(t *testing.T) {
 		if slices.Contains(mnemonicWindowCases, c.ID) && isMnemonicWindowOnly(t, c, got, result, false) {
 			continue
 		}
-		if slices.Contains(jsonSafetyCases, c.ID) && isJSONSafetyOnly(got, result) {
+		if slices.Contains(splitEscapeCases, c.ID) && coversWholeEscape(got, result, c.Sync) {
 			continue
 		}
 		if c.Family != "key-collision" || !isNumberingOnly(t, got, result, c.Sync) {
@@ -226,20 +226,23 @@ func TestGoldenReplay(t *testing.T) {
 		}
 	}
 	t.Logf("standard side: replayed %d cases, %d differ (colliding keys and mnemonic windows)", len(golden.Cases), len(differing))
-	if len(differing) != collisionCases+len(mnemonicWindowCases)+len(jsonSafetyCases) {
-		t.Fatalf("expected %d key-collision, %d mnemonic and %d JSON safety cases to differ, got %d", collisionCases, len(mnemonicWindowCases), len(jsonSafetyCases), len(differing))
+	if len(differing) != collisionCases+len(mnemonicWindowCases)+len(splitEscapeCases) {
+		t.Fatalf("expected %d key-collision, %d mnemonic and %d split-escape cases to differ, got %d", collisionCases, len(mnemonicWindowCases), len(splitEscapeCases), len(differing))
 	}
 }
 
-// These JSON texts have a cookie match that splits a JSON escape.
-var jsonSafetyCases = []string{
+// These JSON texts have a cookie match that ends inside an escaped backslash.
+var splitEscapeCases = []string{
 	"cookie-escape-3", "cookie-escape-7", "cookie-escape-11", "cookie-escape-15", "cookie-escape-23",
 	"cookie-escape-55", "cookie-escape-59", "cookie-escape-63", "cookie-escape-67", "cookie-escape-75",
 	"cookie-escape-107", "cookie-escape-111", "cookie-escape-115", "cookie-escape-119", "cookie-escape-127",
 }
 
-func isJSONSafetyOnly(got []byte, result Result) bool {
-	return bytes.Equal(got, jsonString(decodeUTF8(`"[REDACTED:error]"`))) && sameCounts(countsOf(result), map[string]int{"error": 1})
+// coversWholeEscape: the output is the recorded one without the half escape the placeholder used to
+// leave behind (the hit grows over the whole escape), with the recorded hits.
+func coversWholeEscape(got []byte, result Result, recorded goldenOutcome) bool {
+	withoutHalfEscape := bytes.Replace(recorded.Out, []byte(`]\\`), []byte("]"), 1)
+	return bytes.Equal(got, withoutHalfEscape) && sameCounts(countsOf(result), recordedCounts(recorded))
 }
 
 // awsCorrection is the one case whose full-tier result differs from the recorded 0.2.0 output: the
@@ -372,7 +375,7 @@ func TestGoldenReplayFullTier(t *testing.T) {
 		case isKeyCase:
 			checkKeyCase(t, c.ID, got, result, c.Async)
 		case slices.Contains(mnemonicWindowCases, c.ID) && isMnemonicWindowOnly(t, c, got, result, true):
-		case slices.Contains(jsonSafetyCases, c.ID) && isJSONSafetyOnly(got, result):
+		case slices.Contains(splitEscapeCases, c.ID) && coversWholeEscape(got, result, c.Async):
 		case c.Family == "key-collision" && isNumberingOnly(t, got, result, c.Async):
 			collisions++
 		default:
@@ -381,7 +384,7 @@ func TestGoldenReplayFullTier(t *testing.T) {
 	}
 	t.Logf("full side: replayed %d cases, %d differ: the AWS case, %d key cases, %d colliding-key cases",
 		len(golden.Cases), len(differing), len(keyCases), collisions)
-	if len(differing) != 1+len(keyCases)+collisionCases+len(mnemonicWindowCases)+len(jsonSafetyCases) || collisions != collisionCases {
+	if len(differing) != 1+len(keyCases)+collisionCases+len(mnemonicWindowCases)+len(splitEscapeCases) || collisions != collisionCases {
 		t.Fatalf("expected the AWS case, %d key cases and %d collision cases; got %d differing, %d colliding",
 			len(keyCases), collisionCases, len(differing), collisions)
 	}

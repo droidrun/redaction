@@ -64,7 +64,7 @@ LEGACY_PREFIX = "@secretlint/secretlint-rule-"
 KEY_COLLISION_CASES = 120
 # Repeated "tail" contains checksum-valid BIP39 windows (SPEC 4.25).
 MNEMONIC_WINDOW_CASES = {f"large-window-{index}" for index in range(7)}
-# A cookie hit that splits a JSON escape replaces the document (SPEC 9.1/9.4).
+# A cookie hit that ends inside an escaped backslash grows over the whole escape (SPEC 9.1).
 JSON_ESCAPE_CASES = {
     f"cookie-escape-{index}" for index in (3, 7, 11, 15, 23, 55, 59, 63, 67, 75, 107, 111, 115, 119, 127)
 }
@@ -106,8 +106,8 @@ def replay(tier, side):
         counts = Counter(ids)
         if item["id"] in JSON_ESCAPE_CASES:
             assert result.error is None
-            assert json.loads(result.value) == "[REDACTED:error]"
-            assert dict(result.hits) == {"error": 1}
+            assert result.value == recorded["out"].replace("]\\", "]", 1)
+            assert dict(result.hits) == dict(counts)
             continue
         if item["id"] in MNEMONIC_WINDOW_CASES:
             (space, spaces), (token, _), (tail, repeats) = item["gen"]["parts"]

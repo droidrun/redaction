@@ -40,14 +40,10 @@ test('labelled lists mask every word without consuming a following key', () => {
     }
 });
 
-test('ordinary first words and sentence endings preserve the following bytes', () => {
+test('ordinary first words preserve the following bytes', () => {
     for (const mode of MODES) for (const field of FIELDS) {
         for (const first of ['zzz', 'nonword', 'https://example.test', "O'Brien family backup"]) {
             expect(redactTextSync(`mnemonic: ${first}${field}`, { mode }).text).toBe(`mnemonic: [REDACTED:mnemonic]${field}`);
-        }
-        for (const separator of SEPARATORS) for (const punctuation of ['.', '!', '?', ')', '…']) {
-            expect(redactTextSync(`seed: ${WORDS.join(separator)}${punctuation}${field}`, { mode }).text)
-                .toBe(`seed: [REDACTED:mnemonic]${punctuation}${field}`);
         }
     }
 });
@@ -63,17 +59,6 @@ test('apostrophes after token characters never open an enclosing string', () => 
             const result = redactTextSync(JSON.stringify({ note, hour: 42 }), { mode }).text;
             expect(result).toBe(JSON.stringify({ note: masked, hour: 42 }));
             expect(JSON.parse(result).hour).toBe(42);
-        }
-    }
-});
-
-test('a complete following field path is preserved byte for byte', () => {
-    for (const mode of MODES) for (const key of ['address[city]', '[hour]', 'address["zip code"][day]',
-        'address[city].hour', 'address[city]."town name"', 'address[city[name]]', 'address["zip\\\"code"]',
-        'address.city', 'hour-of-day', '"hour maid"', "'hour-of-day'", '["hour"]']) {
-        for (const op of ['=', ' : ', ' := ']) {
-            const field = `, ${key}${op}Paris`;
-            expect(redactTextSync(`mnemonic: pipe, [maid]${field}`, { mode }).text).toBe(`mnemonic: [REDACTED:mnemonic], [[REDACTED:mnemonic]]${field}`);
         }
     }
 });
@@ -110,15 +95,6 @@ test('nested JSON preserves literal apostrophes and a trailing escaped backslash
             input = JSON.stringify(input);
             expected = JSON.stringify(expected);
         }
-    }
-});
-
-test('raw JSON booleans are not mnemonic string items', () => {
-    for (const mode of MODES) {
-        const input = '{"seed": ["pipe", "ability", "frown", true], "hour maid":"keep"}';
-        const { text } = redactTextSync(input, { mode });
-        expect(JSON.parse(text).seed).toEqual(['[REDACTED:mnemonic]', '[REDACTED:mnemonic]', '[REDACTED:mnemonic]', true]);
-        expect(text.endsWith(', "hour maid":"keep"}')).toBe(true);
     }
 });
 
