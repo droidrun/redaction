@@ -242,3 +242,68 @@ test('a candidate that drops the suffix of the last release is relabelled', () =
     );
     expect(finding?.cls).toBe('relabelled');
 });
+
+test('syntax of a JSON document that the last release redacted is no leak', () => {
+    const input = '["password="]';
+    const finding = classify(input, '["password="[REDACTED:generic-keyword]', input);
+    expect(finding).toBeNull();
+});
+
+test('a range of the last release over the closing quote and brace is no leak', () => {
+    const input = '{"b":"password=\\"abc"}';
+    const baseline = '{"b":"password=\\"[REDACTED:generic-keyword]';
+    const candidate = '{"b":"password=\\"[REDACTED:generic-keyword]"}';
+    expect(classify(input, baseline, candidate)).toBeNull();
+});
+
+test('value text that the last release redacted and the candidate shows is still a leak', () => {
+    const input = '{"b":"password=\\"abc"}';
+    const baseline = '{"b":"password=\\"[REDACTED:generic-keyword]';
+    const candidate = '{"b":"password=\\"a[REDACTED:generic-keyword]"}';
+    expect(classify(input, baseline, candidate)?.cls).toBe('leak');
+});
+
+test('an escape counts as leaked only when the escaped character is uncovered', () => {
+    const input = '{"b":"x\\"y"}';
+    const baseline = '{"b":"x[REDACTED:k]"}';
+    const keepsChar = '{"b":"x\\[REDACTED:k]"}';
+    const showsChar = '{"b":"x\\"[REDACTED:k]"}';
+    expect(classify(input, baseline, keepsChar)).toBeNull();
+    expect(classify(input, baseline, showsChar)?.cls).toBe('leak');
+});
+
+test('syntax is no leak in a text that is no JSON document', () => {
+    const input = '["password=" tail]';
+    const finding = classify(input, '["password="[REDACTED:generic-keyword]', input);
+    expect(finding?.cls).toBe('leak');
+});
+
+test('the quotes around a placeholder for a number belong to the placeholder', () => {
+    const input = '{"password":123456789}';
+    const quoted = '{"password":"[REDACTED:generic-keyword]"}';
+    expect(alignText(input, quoted, true)).toEqual([{ start: 12, end: 21, label: K }]);
+    expect(alignText(input, quoted)).toBeNull();
+    expect(classify(input, `{"password":${K}}`, quoted)).toBeNull();
+    const relabelled = classify(input, '{"password":[REDACTED:old]}', quoted);
+    expect(relabelled?.cls).toBe('relabelled');
+});
+
+test('the quotes around a placeholder for a container belong to the placeholder', () => {
+    const input = '{"a":[1,2],"b":"keep"}';
+    const quoted = '{"a":"[REDACTED:x]","b":"keep"}';
+    expect(alignText(input, quoted, true)).toEqual([{ start: 5, end: 10, label: '[REDACTED:x]' }]);
+    expect(classify(input, input, quoted)?.cls).toBe('widened');
+});
+
+test('quotes around a placeholder are not absorbed for text that is no token', () => {
+    expect(alignText('{"a":"abc"}', '{"a":""[REDACTED:x]""}', true)).toBeNull();
+    expect(alignText('password=123', 'password="[REDACTED:x]"', true)).toBeNull();
+});
+
+test('an approved leak passes and is reported apart from the other changes', () => {
+    const run = found('leak', 'compat');
+    expect(judge([run], []).failing).toEqual([run]);
+    const judged = judge([run], [approve('leak', 'compat', 'case-1')]);
+    expect(judged.failing).toEqual([]);
+    expect(judged.approved).toEqual([run]);
+});

@@ -11,6 +11,7 @@
  */
 import type { Mode } from '../diff/protocol.ts';
 import { isWholePlaceholder, ruleOf, splitPlaceholders, suffixOf } from './placeholder.ts';
+import { syntaxOf, type Syntax } from './json-syntax.ts';
 
 /** A redacted range of one atom (a text, a string leaf, a key or a number leaf): units `start` to `end`. */
 export type Span = { start: number; end: number; label: string };
@@ -53,12 +54,8 @@ function literalStarts(input: string, literals: string[], first: number, tailSta
     return starts;
 }
 
-/** The redacted ranges of `output` over `input` (a text), or null when the literal segments do not fit.
- *  A range whose input text is the placeholder itself was in the input already and is not a redaction. */
-export function alignText(input: string, output: string): Span[] | null {
-    if (input === output) return [];
-    const { literals, placeholders } = splitPlaceholders(output);
-    if (placeholders.length === 0) return null;
+/** The range of every placeholder of `output`, or null when the literal segments do not fit. */
+function rangesOf(input: string, literals: string[], placeholders: string[]): Span[] | null {
     const head = literals[0] as string;
     const tail = literals[placeholders.length] as string;
     if (!input.startsWith(head) || !input.endsWith(tail)) return null;
@@ -68,10 +65,88 @@ export function alignText(input: string, output: string): Span[] | null {
     let from = head.length;
     placeholders.forEach((label, index) => {
         const end = starts[index] as number;
-        if (input.slice(from, end) !== label) spans.push({ start: from, end, label });
+        spans.push({ start: from, end, label });
         from = end + (literals[index + 1] as string).length;
     });
     return spans;
+}
+
+const QUOTE = '"';
+/** More quoted placeholders than this are tried as all quoted or none. */
+const MAX_QUOTE_CHOICES = 8;
+
+/** The placeholders that the output wrote between two quotes. */
+function quotedPlaceholders(literals: string[]): number[] {
+    const found: number[] = [];
+    for (let index = 0; index + 1 < literals.length; index++) {
+        const before = literals[index] as string;
+        const after = literals[index + 1] as string;
+        if (before.endsWith(QUOTE) && after.startsWith(QUOTE)) found.push(index);
+    }
+    return found;
+}
+
+/** Every non-empty choice of placeholders whose quotes belong to the placeholder, the largest first. */
+function quoteChoices(quoted: number[]): number[][] {
+    if (quoted.length > MAX_QUOTE_CHOICES) return [quoted];
+    const choices: number[][] = [];
+    for (let mask = (1 << quoted.length) - 1; mask > 0; mask--) {
+        choices.push(quoted.filter((_, bit) => (mask >> bit) & 1));
+    }
+    return choices;
+}
+
+/** The literals of an output without the quotes that the chosen placeholders carry, or null when two
+ *  placeholders would take the same quote. */
+function withoutQuotes(literals: string[], chosen: number[]): string[] | null {
+    const cut = literals.map((literal) => ({ literal, head: false, tail: false }));
+    for (const index of chosen) {
+        (cut[index] as { tail: boolean }).tail = true;
+        (cut[index + 1] as { head: boolean }).head = true;
+    }
+    const taken = (item: { head: boolean; tail: boolean }): number => Number(item.head) + Number(item.tail);
+    if (cut.some((item) => taken(item) > item.literal.length)) return null;
+    return cut.map((item) => {
+        const start = item.head ? 1 : 0;
+        return item.literal.slice(start, item.literal.length - (item.tail ? 1 : 0));
+    });
+}
+
+/** A token that a number, a literal or a container of the input stands in for: no string token. */
+function isPlainToken(text: string): boolean {
+    return !text.startsWith(QUOTE) && syntaxOf(text) !== null;
+}
+
+/** The quotes that an output writes around a placeholder for a token that the input had without quotes
+ *  (`{"a":123}` gives `{"a":"[REDACTED:x]"}`) belong to the placeholder: the range is the token. */
+function quotedRanges(input: string, literals: string[], placeholders: string[]): Span[] | null {
+    const quoted = quotedPlaceholders(literals);
+    if (quoted.length === 0 || syntaxOf(input) === null) return null;
+    for (const chosen of quoteChoices(quoted)) {
+        const stripped = withoutQuotes(literals, chosen);
+        const ranges = stripped === null ? null : rangesOf(input, stripped, placeholders);
+        const tokens = chosen.every((index) => isPlainToken(rangeText(input, ranges, index)));
+        if (ranges !== null && tokens) return ranges;
+    }
+    return null;
+}
+
+function rangeText(input: string, ranges: Span[] | null, index: number): string {
+    const range = ranges?.[index];
+    return range === undefined ? '' : input.slice(range.start, range.end);
+}
+
+/** The redacted ranges of `output` over `input` (a text), or null when the literal segments do not fit.
+ *  A range whose input text is the placeholder itself was in the input already and is not a redaction.
+ *  `jsonText` is for a text that is a JSON document: quotes around a placeholder may be the output's own. */
+export function alignText(input: string, output: string, jsonText = false): Span[] | null {
+    if (input === output) return [];
+    const { literals, placeholders } = splitPlaceholders(output);
+    if (placeholders.length === 0) return null;
+    const ranges = rangesOf(input, literals, placeholders);
+    const found = ranges ?? (jsonText ? quotedRanges(input, literals, placeholders) : null);
+    if (found === null) return null;
+    return found.filter((range) => input.slice(range.start, range.end) !== range.label);
 }
 
 type Path = readonly string[];
@@ -122,7 +197,7 @@ function pairKeys(input: Members, output: Members): [string, string][] | null {
 
 function walk(input: unknown, output: unknown, path: Path, coverage: Coverage): boolean {
     if (typeof input === 'string' && typeof output === 'string') {
-        const spans = alignText(input, output);
+        const spans = alignText(input, output, path.length === 0);
         if (spans === null) return false;
         addSpans(coverage, path, spans);
         return true;
@@ -203,10 +278,62 @@ function labelsKey(spans: Span[] | undefined): string {
     return (spans ?? []).map((span) => `${span.start}-${span.end}-${span.label}`).join(';');
 }
 
-function lostAcross(from: Coverage, by: Coverage, input: unknown): Finding | null {
-    const found = atomsOf(from, by).flatMap((atom) =>
-        notCovered(from.get(atom), by.get(atom)).map((span) => ({ atom, span })),
-    );
+const TEXT_ATOM = atomId([]);
+
+function isCovered(units: Array<[number, number]>, unit: number): boolean {
+    return units.some(([from, to]) => from <= unit && unit < to);
+}
+
+function anyCovered(units: Array<[number, number]>, from: number, to: number): boolean {
+    return units.some(([start, end]) => start < to && from < end);
+}
+
+/** A unit of a value in a JSON document: not structure, and not the backslash of an escape sequence. */
+function isValueUnit(syntax: Syntax, unit: number): boolean {
+    return syntax.structure[unit] === 0 && syntax.escapes.get(unit)?.lead !== unit;
+}
+
+/** The runs of value units of `spans`. */
+function valueSpans(spans: Span[] | undefined, syntax: Syntax): Span[] {
+    const kept: Span[] = [];
+    for (const span of spans ?? []) {
+        let from = -1;
+        for (let unit = span.start; unit <= span.end; unit++) {
+            const value = unit < span.end && isValueUnit(syntax, unit);
+            if (value && from === -1) from = unit;
+            if (!value && from !== -1) kept.push({ start: from, end: unit, label: span.label });
+            if (!value) from = -1;
+        }
+    }
+    return kept;
+}
+
+/** True when `span` has a unit that `by` does not cover and that is value text of the document: structure
+ *  never counts, and a unit of an escape sequence counts only when the escaped character is uncovered. */
+function leaksValue(span: Span, by: Span[] | undefined, syntax: Syntax): boolean {
+    const units = mergedUnits(by);
+    for (let unit = span.start; unit < span.end; unit++) {
+        if (isCovered(units, unit) || syntax.structure[unit] === 1) continue;
+        const escape = syntax.escapes.get(unit);
+        if (escape === undefined || !anyCovered(units, escape.lead + 1, escape.end)) return true;
+    }
+    return false;
+}
+
+/** What `from` covers that `by` does not. With the syntax of a text that is a JSON document, only its value
+ *  text counts. */
+function lostAcross(
+    from: Coverage,
+    by: Coverage,
+    input: unknown,
+    syntax: Syntax | null = null,
+): Finding | null {
+    const found = atomsOf(from, by).flatMap((atom) => {
+        const lost = notCovered(from.get(atom), by.get(atom));
+        const onlyValues = syntax !== null && atom === TEXT_ATOM;
+        const leaked = onlyValues ? lost.filter((span) => leaksValue(span, by.get(atom), syntax)) : lost;
+        return leaked.map((span) => ({ atom, span }));
+    });
     if (found.length === 0) return null;
     const first = found[0] as { atom: string; span: Span };
     return {
@@ -251,15 +378,19 @@ export function classify(input: unknown, baseline: unknown, candidate: unknown):
         const detail = `the output of ${which} does not align with the input`;
         return { cls: 'unaligned', rules: [], detail };
     }
-    const leak = suffixLeak(input, before, after) ?? lostAcross(before, after, input);
+    const syntax = typeof input === 'string' ? syntaxOf(input) : null;
+    const leak = suffixLeak(input, before, after) ?? lostAcross(before, after, input, syntax);
     if (leak !== null) return leak;
     const wider = lostAcross(after, before, input);
     if (wider !== null) return { ...wider, cls: 'widened' };
-    const atoms = atomsOf(before, after);
-    const moved = atoms.filter((atom) => labelsKey(before.get(atom)) !== labelsKey(after.get(atom)));
-    if (moved.length === 0) {
-        return { cls: 'unaligned', rules: [], detail: 'the outputs differ outside the placeholders' };
-    }
+    const labels = (coverage: Coverage, atom: string): string => {
+        const spans = coverage.get(atom);
+        return labelsKey(syntax !== null && atom === TEXT_ATOM ? valueSpans(spans, syntax) : spans);
+    };
+    const moved = atomsOf(before, after).filter((atom) => labels(before, atom) !== labels(after, atom));
+    // The ranges and labels fix an output, apart from the quotes around a placeholder and the syntax of a
+    // JSON document: equal ranges and labels are the same redaction.
+    if (moved.length === 0) return null;
     const spans = moved.flatMap((atom) => after.get(atom) ?? []);
     const first = moved[0] as string;
     const detail = spanText(input, first, (after.get(first) ?? [])[0] as Span);

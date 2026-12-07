@@ -6,6 +6,7 @@
  */
 import type { Tier } from '../diff/protocol.ts';
 import type { Check } from './checks.ts';
+import { isJsonContainer } from './json-syntax.ts';
 import { alignText } from './release-diff.ts';
 import type { VectorEntry } from './vectors.ts';
 
@@ -32,6 +33,7 @@ function quoted(quote: string): (text: string) => string {
 }
 
 const same = (text: string): string => text;
+const PLAIN_WRAPPER = 'plain';
 
 function textWrapper(id: string, wrap: (input: string) => string, escape = same): Wrapper {
     return { id, kind: 'text', wrap, escape };
@@ -42,7 +44,7 @@ function jsonStringForm(input: string): string {
 }
 
 export const WRAPPERS: Wrapper[] = [
-    textWrapper('plain', same),
+    textWrapper(PLAIN_WRAPPER, same),
     textWrapper('single-quoted', (input) => `'${quoted("'")(input)}'`, quoted("'")),
     textWrapper('double-quoted', (input) => `"${quoted('"')(input)}"`, quoted('"')),
     textWrapper('json-string', jsonStringForm, jsonEscape),
@@ -100,10 +102,18 @@ export function isWrappable(vector: VectorEntry): boolean {
     return text && onlyPii && (vector.input as string).length <= MAX_WRAPPED_UNITS;
 }
 
+/** The wrappers a vector runs in: all of them, but `plain` only for a text that is a JSON object or array.
+ *  Wrapped, that text is text, and the JSON contract it tests (a valid document stays valid) does not apply;
+ *  the JSON property covers the JSON shapes. */
+function wrappersOf(vector: VectorEntry): Wrapper[] {
+    if (!isJsonContainer(vector.input as string)) return WRAPPERS;
+    return WRAPPERS.filter((wrapper) => wrapper.id === PLAIN_WRAPPER);
+}
+
 export function matrixCases(vectors: VectorEntry[]): MatrixCase[] {
     const cases: MatrixCase[] = [];
     for (const vector of vectors.filter(isWrappable)) {
-        for (const wrapper of WRAPPERS) {
+        for (const wrapper of wrappersOf(vector)) {
             const checks: Partial<Record<Tier, Check>> = {};
             for (const tier of TIERS) {
                 const check = checkFor(vector, wrapper, tier);

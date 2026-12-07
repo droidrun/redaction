@@ -296,19 +296,6 @@
       "note": "Quoting added by the surrounding text: the pair stays visible behind escaped quotes (full tier)."
     },
     {
-      "id": "matrix-quoting-keywords-feedback-sessionid-hunter2",
-      "check": "matrix",
-      "match": "matrix:keywords:feedback: {\"sessionid\":\"hunter2\"}:*",
-      "modes": [
-        "pii"
-      ],
-      "kinds": [
-        "secret-visible"
-      ],
-      "section15": "NEW",
-      "note": "Quoting added by the surrounding text: a JSON pair stays visible behind escaped quotes."
-    },
-    {
       "id": "matrix-quoting-keywords-review-single-quoted-sessionid",
       "check": "matrix",
       "match": "matrix:keywords:review: single quoted sessionid:*",
