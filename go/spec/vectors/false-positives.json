@@ -1,5 +1,5 @@
 {
-  "description": "ordinary text that must come back unchanged on both entry points",
+  "description": "ordinary text that must come back unchanged on both entry points, in compat, in strict and in strict with pii",
   "cases": [
     {
       "name": "token: expired",
@@ -105,6 +105,406 @@
       "input": "tokenCount: 5",
       "mode": "strict",
       "expected": "tokenCount: 5"
+    },
+    {
+      "name": "ordinary: uuid v4",
+      "input": "request id 3fa85f64-5717-4562-b3fc-2c963f66afa6 finished",
+      "expected": "request id 3fa85f64-5717-4562-b3fc-2c963f66afa6 finished"
+    },
+    {
+      "name": "ordinary: epoch seconds",
+      "input": "created_at 1733572800",
+      "expected": "created_at 1733572800"
+    },
+    {
+      "name": "ordinary: epoch milliseconds",
+      "input": "timestamp: 1733572800000",
+      "expected": "timestamp: 1733572800000"
+    },
+    {
+      "name": "ordinary: epoch microseconds",
+      "input": "timestamp: 1733572800000000",
+      "expected": "timestamp: 1733572800000000"
+    },
+    {
+      "name": "ordinary: epoch milliseconds, Luhn-valid",
+      "input": "created_at 1733572800006",
+      "expected": "created_at 1733572800006"
+    },
+    {
+      "name": "ordinary: epoch microseconds, Luhn-valid",
+      "input": "event_time 1733572800123002",
+      "expected": "event_time 1733572800123002"
+    },
+    {
+      "name": "ordinary: imei in prose",
+      "input": "IMEI 490154203237518",
+      "expected": "IMEI 490154203237518"
+    },
+    {
+      "name": "ordinary: emulator serial",
+      "input": "adb -s emulator-5554 shell",
+      "expected": "adb -s emulator-5554 shell"
+    },
+    {
+      "name": "ordinary: device serial",
+      "input": "serial R5CT30ABCDE connected",
+      "expected": "serial R5CT30ABCDE connected"
+    },
+    {
+      "name": "ordinary: git sha",
+      "input": "commit 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b",
+      "expected": "commit 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b"
+    },
+    {
+      "name": "ordinary: error code with label",
+      "input": "Error: Code: E1234",
+      "expected": "Error: Code: E1234"
+    },
+    {
+      "name": "ordinary: error code short",
+      "input": "Code: ERR42",
+      "expected": "Code: ERR42"
+    },
+    {
+      "name": "ordinary: http status joined",
+      "input": "got HTTP404 from upstream",
+      "expected": "got HTTP404 from upstream"
+    },
+    {
+      "name": "ordinary: http status spaced",
+      "input": "upstream returned HTTP 502",
+      "expected": "upstream returned HTTP 502"
+    },
+    {
+      "name": "ordinary: version with v",
+      "input": "upgraded to v2.10.3",
+      "expected": "upgraded to v2.10.3"
+    },
+    {
+      "name": "ordinary: version bare",
+      "input": "version 1.2.3",
+      "expected": "version 1.2.3"
+    },
+    {
+      "name": "ordinary: price with separators",
+      "input": "total $1,234.56",
+      "expected": "total $1,234.56"
+    },
+    {
+      "name": "ordinary: log file path",
+      "input": "wrote /var/log/app/2026-12-07.log",
+      "expected": "wrote /var/log/app/2026-12-07.log"
+    },
+    {
+      "name": "ordinary: url without credentials",
+      "input": "see https://example.com/a?b=c",
+      "expected": "see https://example.com/a?b=c"
+    },
+    {
+      "name": "ordinary: order number",
+      "input": "order 4711",
+      "expected": "order 4711"
+    },
+    {
+      "name": "strict: ordinary uuid v4",
+      "input": "request id 3fa85f64-5717-4562-b3fc-2c963f66afa6 finished",
+      "mode": "strict",
+      "expected": "request id 3fa85f64-5717-4562-b3fc-2c963f66afa6 finished"
+    },
+    {
+      "name": "strict: ordinary epoch seconds",
+      "input": "created_at 1733572800",
+      "mode": "strict",
+      "expected": "created_at 1733572800"
+    },
+    {
+      "name": "strict: ordinary epoch milliseconds",
+      "input": "timestamp: 1733572800000",
+      "mode": "strict",
+      "expected": "timestamp: 1733572800000"
+    },
+    {
+      "name": "strict: ordinary epoch microseconds",
+      "input": "timestamp: 1733572800000000",
+      "mode": "strict",
+      "expected": "timestamp: 1733572800000000"
+    },
+    {
+      "name": "strict: ordinary epoch milliseconds, Luhn-valid",
+      "input": "created_at 1733572800006",
+      "mode": "strict",
+      "expected": "created_at 1733572800006"
+    },
+    {
+      "name": "strict: ordinary epoch microseconds, Luhn-valid",
+      "input": "event_time 1733572800123002",
+      "mode": "strict",
+      "expected": "event_time 1733572800123002"
+    },
+    {
+      "name": "strict: ordinary imei in prose",
+      "input": "IMEI 490154203237518",
+      "mode": "strict",
+      "expected": "IMEI 490154203237518"
+    },
+    {
+      "name": "strict: ordinary emulator serial",
+      "input": "adb -s emulator-5554 shell",
+      "mode": "strict",
+      "expected": "adb -s emulator-5554 shell"
+    },
+    {
+      "name": "strict: ordinary device serial",
+      "input": "serial R5CT30ABCDE connected",
+      "mode": "strict",
+      "expected": "serial R5CT30ABCDE connected"
+    },
+    {
+      "name": "strict: ordinary git sha",
+      "input": "commit 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b",
+      "mode": "strict",
+      "expected": "commit 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b"
+    },
+    {
+      "name": "strict: ordinary error code with label",
+      "input": "Error: Code: E1234",
+      "mode": "strict",
+      "expected": "Error: Code: E1234"
+    },
+    {
+      "name": "strict: ordinary error code short",
+      "input": "Code: ERR42",
+      "mode": "strict",
+      "expected": "Code: ERR42"
+    },
+    {
+      "name": "strict: ordinary http status joined",
+      "input": "got HTTP404 from upstream",
+      "mode": "strict",
+      "expected": "got HTTP404 from upstream"
+    },
+    {
+      "name": "strict: ordinary http status spaced",
+      "input": "upstream returned HTTP 502",
+      "mode": "strict",
+      "expected": "upstream returned HTTP 502"
+    },
+    {
+      "name": "strict: ordinary version with v",
+      "input": "upgraded to v2.10.3",
+      "mode": "strict",
+      "expected": "upgraded to v2.10.3"
+    },
+    {
+      "name": "strict: ordinary version bare",
+      "input": "version 1.2.3",
+      "mode": "strict",
+      "expected": "version 1.2.3"
+    },
+    {
+      "name": "strict: ordinary price with separators",
+      "input": "total $1,234.56",
+      "mode": "strict",
+      "expected": "total $1,234.56"
+    },
+    {
+      "name": "strict: ordinary log file path",
+      "input": "wrote /var/log/app/2026-12-07.log",
+      "mode": "strict",
+      "expected": "wrote /var/log/app/2026-12-07.log"
+    },
+    {
+      "name": "strict: ordinary url without credentials",
+      "input": "see https://example.com/a?b=c",
+      "mode": "strict",
+      "expected": "see https://example.com/a?b=c"
+    },
+    {
+      "name": "strict: ordinary order number",
+      "input": "order 4711",
+      "mode": "strict",
+      "expected": "order 4711"
+    },
+    {
+      "name": "strict pii: ordinary uuid v4",
+      "input": "request id 3fa85f64-5717-4562-b3fc-2c963f66afa6 finished",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "request id 3fa85f64-5717-4562-b3fc-2c963f66afa6 finished"
+    },
+    {
+      "name": "strict pii: ordinary epoch seconds",
+      "input": "created_at 1733572800",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "created_at 1733572800"
+    },
+    {
+      "name": "strict pii: ordinary epoch milliseconds",
+      "input": "timestamp: 1733572800000",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "timestamp: 1733572800000"
+    },
+    {
+      "name": "strict pii: ordinary epoch microseconds",
+      "input": "timestamp: 1733572800000000",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "timestamp: 1733572800000000"
+    },
+    {
+      "name": "strict pii: ordinary epoch milliseconds, Luhn-valid",
+      "input": "created_at 1733572800006",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "created_at 1733572800006"
+    },
+    {
+      "name": "strict pii: ordinary epoch microseconds, Luhn-valid",
+      "input": "event_time 1733572800123002",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "event_time 1733572800123002"
+    },
+    {
+      "name": "strict pii: ordinary imei in prose",
+      "input": "IMEI 490154203237518",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "IMEI 490154203237518"
+    },
+    {
+      "name": "strict pii: ordinary emulator serial",
+      "input": "adb -s emulator-5554 shell",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "adb -s emulator-5554 shell"
+    },
+    {
+      "name": "strict pii: ordinary device serial",
+      "input": "serial R5CT30ABCDE connected",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "serial R5CT30ABCDE connected"
+    },
+    {
+      "name": "strict pii: ordinary git sha",
+      "input": "commit 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "commit 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b"
+    },
+    {
+      "name": "strict pii: ordinary error code with label",
+      "input": "Error: Code: E1234",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "Error: Code: E1234"
+    },
+    {
+      "name": "strict pii: ordinary error code short",
+      "input": "Code: ERR42",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "Code: ERR42"
+    },
+    {
+      "name": "strict pii: ordinary http status joined",
+      "input": "got HTTP404 from upstream",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "got HTTP404 from upstream"
+    },
+    {
+      "name": "strict pii: ordinary http status spaced",
+      "input": "upstream returned HTTP 502",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "upstream returned HTTP 502"
+    },
+    {
+      "name": "strict pii: ordinary version with v",
+      "input": "upgraded to v2.10.3",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "upgraded to v2.10.3"
+    },
+    {
+      "name": "strict pii: ordinary version bare",
+      "input": "version 1.2.3",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "version 1.2.3"
+    },
+    {
+      "name": "strict pii: ordinary price with separators",
+      "input": "total $1,234.56",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "total $1,234.56"
+    },
+    {
+      "name": "strict pii: ordinary log file path",
+      "input": "wrote /var/log/app/2026-12-07.log",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "wrote /var/log/app/2026-12-07.log"
+    },
+    {
+      "name": "strict pii: ordinary url without credentials",
+      "input": "see https://example.com/a?b=c",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "see https://example.com/a?b=c"
+    },
+    {
+      "name": "strict pii: ordinary order number",
+      "input": "order 4711",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "order 4711"
     }
   ]
 }
