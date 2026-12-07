@@ -4,8 +4,11 @@ One version number for all three packages: `ts/package.json` (npm), `python/pypr
 entry in `python/uv.lock`) and the `Version` constant of `go/version.go`. CI checks on every pull request
 that they are equal (`tools/release-version --check`).
 
-1. **Bump PR.** On a branch from `main`: `tools/release-version X.Y.Z`, commit (`chore(redaction): release
-   X.Y.Z`), open a PR, get it reviewed and merged into `main`. Nothing else changes in that PR.
+1. **Bump PR.** On a branch from `main`: `tools/release-version X.Y.Z`, move the `reason` of every entry of
+   `spec/changes/unreleased.json` into the CHANGELOG entry of X.Y.Z (compat-mode changes under "Breaking") and
+   set the file back to `{ "entries": [] }`, commit (`chore(redaction): release X.Y.Z`), open a PR, get it
+   reviewed and merged into `main`. Nothing else changes in that PR. The release gate compares the next release
+   with the tag X.Y.Z from then on.
 2. **Tag.** Push the tag `vX.Y.Z` on the merge commit (`git tag vX.Y.Z <sha> && git push origin vX.Y.Z`). Only
    the owner pushes release tags.
 3. **The workflow** (`publish.yml`, trigger: tag `v*`) has three jobs, each with only the permission it needs.

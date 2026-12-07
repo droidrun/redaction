@@ -12,7 +12,7 @@ described in [`SECURITY.md`](SECURITY.md).
 | [`ts/`](ts) | `@droidrun/redaction` for Node/Bun, reads its rules from a copy of `spec/` |
 | [`python/`](python) | `droidrun-redaction`, the standard and the full tier ([`python/README.md`](python/README.md)) |
 | [`go/`](go) | `github.com/droidrun/redaction/go`, both tiers ([`go/README.md`](go/README.md)) |
-| [`tools/`](tools) | `lint-spec`, `sync-spec`, `gen-letters`, the corpus generator, the pack check, the cross-language differential test (`tools/diff`), `release-version` |
+| [`tools/`](tools) | `lint-spec`, `sync-spec`, `gen-letters`, the corpus generator, the pack check, the cross-language differential test (`tools/diff`), the release gate (`release-diff`), `release-version` |
 
 ## How it fits together
 
@@ -35,12 +35,27 @@ described in [`SECURITY.md`](SECURITY.md).
   order counts, numbers are compared as doubles, hits as rule-id counts). Each runner prints its
   capabilities first, so a tier a language does not have yet is skipped and is checked automatically as
   soon as that language gets it. CI runs it as the `differential` job.
+- `tools/release-diff.ts` is the release gate: the TypeScript build of the last `v*` tag and the working tree
+  answer the same cases (every vector, the differential cases, the context matrix, the JSON property) in compat,
+  strict and strict + `pii`. The run fails on a leak (something the last release hid is visible now), on a
+  change to a must-stay input (`spec/vectors/false-positives.json`), on a compat output change that
+  `spec/changes/unreleased.json` does not approve, on a context-matrix or JSON-property failure that
+  `spec/gaps.json` does not list, and on a gap that no longer fails. The context matrix
+  (`tools/lib/contexts.ts`) puts every text vector into 12 wrappers (quotes, JSON string, escaped JSON, array
+  item, JSON value, `key=`, `key:`, YAML, CRLF, code fence). The JSON property (`tools/lib/json-property.ts`)
+  redacts 2,000+ seeded JSON documents as text: the output must be valid JSON, never `[REDACTED:error]`, and
+  hold no planted secret. CI runs it as the `release-diff` job.
 
 ## Commands
 
 ```sh
 bun tools/diff/driver.ts                       # differential test (needs ts/, tools/ and python/ installed, go on the PATH)
 bun test tools/diff                            # the driver's own tests
+bun test tools/lib                             # the gate's own tests (alignment, classes, gaps, matrix, property)
+bun tools/release-diff.ts                      # the release gate (needs ts/ and tools/ installed and the v* tags fetched)
+bun tools/release-diff.ts --baseline v0.4.0    # against another ref; --candidate REF builds a ref instead of the working tree
+bun tools/release-diff.ts --seed 7             # other JSON-property documents (gap closure is not checked then)
+bun tools/release-diff.ts --failures out.json  # write every matrix and property failure, to fill spec/gaps.json
 tools/release-version --check                  # npm, Python and Go carry one version
 cd ts && pnpm install --frozen-lockfile && pnpm run typecheck && pnpm test && pnpm run build
 cd tools && pnpm install --frozen-lockfile    # recheck, ajv for lint-spec
@@ -54,6 +69,18 @@ bun tools/gen-letters.ts --check               # the Unicode 15.0.0 letter table
 The TypeScript package is documented in [`ts/README.md`](ts/README.md).
 ## Pull requests
 
-Branch from `main`, one topic per pull request. CI must be green before review. A change to the spec (rules,
-key names, algorithms) needs conformance vectors in `spec/vectors/` that show the new behaviour, and all three
-implementations must keep producing byte-identical output (`tools/diff`).
+Branch from `main`. CI must be green before review.
+
+- **One rule family per pull request** (cards, keyword pairs, OTP, localized keys ...). A review cannot
+  sample a change that touches six.
+- **Vectors for every rule change.** Add a must-hit vector (the secret is hidden) and a must-stay vector (the
+  ordinary text next to it stays) in `spec/vectors/`, in `compat`, and a `"mode": "strict"` and a strict +
+  `"opts": { "pii": true }` twin where the rule runs there. The context matrix then checks both in 12 wrappers.
+  All three implementations must keep producing byte-identical output (`tools/diff`).
+- **The release gate is green** (`bun tools/release-diff.ts`). A behaviour change it reports is listed in
+  `spec/changes/unreleased.json` (`class`, `mode`, `case`, and a one-sentence `reason` that goes into the
+  CHANGELOG). A compat-mode change needs it; so does any leak, must-stay or unaligned finding. An entry that
+  matches nothing fails the run.
+- **Closing a gap deletes its entry** in `spec/gaps.json`. The gate fails when an entry no longer fails. A new
+  miss that you decide to keep is a new entry tied to a bullet of SPEC section 15 "Known detection gaps".
+- **The release bump is its own pull request** (see [`RELEASING.md`](RELEASING.md)).
