@@ -126,7 +126,7 @@ export async function redactText(
     }
 }
 
-/** One string's content scanned on its own with the rules of the entry point (standard and full tier). */
+/** One stretch of the text scanned on its own with the rules of the entry point (standard and full tier). */
 function rescanFull(opts: RedactTextOpts): (content: string) => Hit[] {
     return (content) => detectRawHits(content, opts, collectFull(content, opts));
 }

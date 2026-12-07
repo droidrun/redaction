@@ -1,5 +1,5 @@
 import { applyHits, dedupeRanges, type Hit } from './hits.js';
-import { firstTokenFrom, type JsonScan, type JsonTokens } from './json-tokens.js';
+import { firstTokenFrom, memberEnd, type JsonScan, type JsonTokens } from './json-tokens.js';
 import { buildPlaceholder, buildReadPlaceholder } from './placeholder.js';
 import { ALGORITHMS_SPEC } from './spec.js';
 
@@ -11,7 +11,7 @@ export type SpliceOpts = {
     last4?: boolean;
     /** The hits before the merge: a whole JSON text widens each on its own (default: the merged hits). */
     raw?: readonly Hit[];
-    /** The hits of the rules over one string's content on its own (offsets within the content). */
+    /** The hits of the rules over one stretch of the text on its own (offsets within the stretch). */
     rescan?: (content: string) => Hit[];
 };
 
@@ -54,8 +54,8 @@ export function spliceText(
 }
 
 /** A hit that starts inside a string and runs past its closing quote stays inside that string, and the
- *  strings it runs over would lose the hits the rules did not make there. Each string whose opening quote
- *  lies in the part past the closing quote is scanned on its own (SPEC 9.1). */
+ *  members it ran over would lose the hits the rules did not make there. The text from that closing quote to
+ *  the end of the member the hit ends in is scanned as a text of its own, keys in place (SPEC 9.1). */
 function rescanSwallowed(
     text: string,
     hits: readonly Hit[],
@@ -63,21 +63,20 @@ function rescanSwallowed(
     rescan: (content: string) => Hit[],
 ): Hit[] {
     const found: Hit[] = [];
-    const done = new Set<number>();
+    let covered = 0;
     let at = 0;
     for (const { range: [start, end] } of hits) {
         while (at < json.tokens.length && json.tokens[at]!.end <= start) at++;
         const token = json.tokens[at];
         if (token === undefined || token.start > start || token.kind !== 'string') continue;
-        for (let next = at + 1; next < json.tokens.length && json.tokens[next]!.start < end; next++) {
-            const swallowed = json.tokens[next]!;
-            if (swallowed.kind !== 'string' || done.has(next)) continue;
-            done.add(next);
-            const content = text.slice(swallowed.start + 1, swallowed.end - 1);
-            const offset = swallowed.start + 1;
-            for (const { ruleId, range } of rescan(content)) {
-                found.push({ ruleId, range: [range[0] + offset, range[1] + offset] });
-            }
+        const last = json.tokens[firstTokenFrom(json.tokens, end) - 1]!;
+        if (last.start < token.end) continue;
+        const from = Math.max(token.end, covered);
+        const to = memberEnd(text, json, last);
+        if (from >= to) continue;
+        covered = to;
+        for (const { ruleId, range } of rescan(text.slice(from, to))) {
+            found.push({ ruleId, range: [range[0] + from, range[1] + from] });
         }
     }
     return found;

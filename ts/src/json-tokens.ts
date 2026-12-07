@@ -73,8 +73,19 @@ export function labelValueEnd(text: string, json: JsonTokens, at: number): numbe
     const token = json.tokens[firstTokenFrom(json.tokens, at + 1) - 1];
     if (token === undefined || token.kind !== 'string' || at >= token.end) return text.length;
     if (at > token.start) return token.end - 1;
+    return keyValueEnd(text, json, token) ?? token.end - 1;
+}
+
+/** Where the value of the member whose key is `token` ends, or null if the string is not a key. */
+function keyValueEnd(text: string, json: JsonTokens, token: JsonToken): number | null {
     KEY_COLON.lastIndex = token.end;
-    if (!KEY_COLON.test(text)) return token.end - 1;
+    if (!KEY_COLON.test(text)) return null;
     const value = KEY_COLON.lastIndex;
     return json.containers.get(value) ?? json.tokens[firstTokenFrom(json.tokens, value)]!.end;
+}
+
+/** Where the member that `token` belongs to ends: a key takes its value with it. */
+export function memberEnd(text: string, json: JsonTokens, token: JsonToken): number {
+    if (token.kind !== 'string') return token.end;
+    return keyValueEnd(text, json, token) ?? token.end;
 }

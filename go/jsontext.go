@@ -209,29 +209,49 @@ func (s *jsonTextScan) labelValueEnd(units []uint16, at int) int {
 	if at > token.start {
 		return token.end - 1
 	}
+	if end, isKey := s.keyValueEnd(units, token); isKey {
+		return end
+	}
+	return token.end - 1
+}
+
+// keyValueEnd is where the value of the member whose key is the token ends; false if the string is
+// not a key.
+func (s *jsonTextScan) keyValueEnd(units []uint16, token span) (int, bool) {
 	value := token.end
 	for value < len(units) && jsonSpace(units[value]) {
 		value++
 	}
 	if value == len(units) || units[value] != ':' {
-		return token.end - 1
+		return 0, false
 	}
 	value++
 	for value < len(units) && jsonSpace(units[value]) {
 		value++
 	}
 	if close, ok := s.containers[value]; ok {
-		return close
+		return close, true
 	}
-	return s.tokens[sort.Search(len(s.tokens), func(i int) bool { return s.tokens[i].start >= value })].end
+	return s.tokens[sort.Search(len(s.tokens), func(i int) bool { return s.tokens[i].start >= value })].end, true
 }
 
-// swallowedStrings returns the content of each string that a hit ran over (SPEC 9.1): a hit that starts
-// inside a string stays inside it, and a string whose opening quote lies in the part of the hit past that
-// string's closing quote is scanned on its own. The hits are ordered by start.
-func (s *jsonTextScan) swallowedStrings(units []uint16, hits []hit) []span {
+// memberEnd is where the member that the token belongs to ends: a key takes its value with it.
+func (s *jsonTextScan) memberEnd(units []uint16, token span) int {
+	if units[token.start] != '"' {
+		return token.end
+	}
+	if end, isKey := s.keyValueEnd(units, token); isKey {
+		return end
+	}
+	return token.end
+}
+
+// swallowedRegions returns the stretches to scan on their own (SPEC 9.1): a hit that starts inside a
+// string stays inside it, and what it ran over runs from that string's closing quote to the end of
+// the member the hit ends in. The hits are ordered by start.
+func (s *jsonTextScan) swallowedRegions(units []uint16, hits []hit) []span {
 	var found []span
-	done := map[int]bool{}
+	covered := 0
 	at := 0
 	for _, h := range hits {
 		for at < len(s.tokens) && s.tokens[at].end <= h.start {
@@ -240,14 +260,17 @@ func (s *jsonTextScan) swallowedStrings(units []uint16, hits []hit) []span {
 		if at == len(s.tokens) || s.tokens[at].start > h.start || units[s.tokens[at].start] != '"' {
 			continue
 		}
-		for next := at + 1; next < len(s.tokens) && s.tokens[next].start < h.end; next++ {
-			token := s.tokens[next]
-			if units[token.start] != '"' || done[next] {
-				continue
-			}
-			done[next] = true
-			found = append(found, span{token.start + 1, token.end - 1})
+		last := s.tokens[sort.Search(len(s.tokens), func(i int) bool { return s.tokens[i].start >= h.end })-1]
+		if last.start < s.tokens[at].end {
+			continue
 		}
+		left := max(s.tokens[at].end, covered)
+		right := s.memberEnd(units, last)
+		if left >= right {
+			continue
+		}
+		covered = right
+		found = append(found, span{left, right})
 	}
 	return found
 }

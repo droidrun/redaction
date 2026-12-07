@@ -225,13 +225,13 @@ func (e *engine) scan(units []uint16, mode scanMode, rec *recorder) []uint16 {
 	return e.splice(units, hits)
 }
 
-// rescanSwallowed runs the rules over each string that a hit ran over, on its own (SPEC 9.1), and
+// rescanSwallowed runs the rules over each stretch that a hit ran over, on its own (SPEC 9.1), and
 // returns their hits at the offsets of the whole text.
 func (e *engine) rescanSwallowed(
 	units []uint16, ordered []hit, json *jsonTextScan, opts detectOpts, fullTier bool,
 ) []hit {
 	var found []hit
-	for _, content := range json.swallowedStrings(units, ordered) {
+	for _, content := range json.swallowedRegions(units, ordered) {
 		part := newText(units[content.start:content.end])
 		var inner []hit
 		if fullTier {

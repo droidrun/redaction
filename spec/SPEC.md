@@ -1208,10 +1208,10 @@ mode and the boolean option `pii` (default false, 9.5).
    ranges are then merged. A merged hit that starts in one string and runs past its closing quote therefore
    cannot hide a hit the merge absorbed in a later string:
    - A hit inside one string stays inside its content (the quotes stay) and grows to cover any escape
-     sequence it would split. The placeholder is spliced as JSON-escaped content. Every string whose opening
-     quote lies in the part of such a hit past the closing quote is also scanned on its own: the rules run over
-     the string's content as a text (with the full-tier rules in the full tier), and the hits they find join
-     the hits to grow. The reported hits are then merged with them.
+     sequence it would split. The text from the closing quote of that string to the end of the member where
+     the hit ends (a key takes its value with it) is also scanned on its own, keys in place: the rules run over
+     it as a text (with the full-tier rules in the full tier), and the hits they find join the hits to grow.
+     The reported hits are then merged with them.
    - A hit that starts at the `{` or `[` of a value replaces that whole value, up to its matching bracket.
    - A hit that starts inside a number, `true`, `false` or `null` token replaces the whole token. Syntax after
      the token that the hit also covers stays.

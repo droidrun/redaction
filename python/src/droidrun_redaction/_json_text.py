@@ -86,14 +86,28 @@ def label_value_end(text: str, json_text: JsonText, at: int) -> int:
     left, right = tokens[index]
     if at > left:
         return right - 1
-    colon = _KEY_COLON.match(text, right)
+    end = _key_value_end(text, json_text, right)
+    return right - 1 if end is None else end
+
+
+def _key_value_end(text: str, json_text: JsonText, key_end: int) -> int | None:
+    """Where the value of the member whose key ends at `key_end` ends, or None if the string is not a key."""
+    colon = _KEY_COLON.match(text, key_end)
     if colon is None:
-        return right - 1
+        return None
     value = colon.end()
     close = json_text.containers.get(value)
     if close is not None:
         return close
-    return tokens[_first_token_from(tokens, value)][1]
+    return json_text.tokens[_first_token_from(json_text.tokens, value)][1]
+
+
+def _member_end(text: str, json_text: JsonText, token: Range) -> int:
+    """Where the member that `token` belongs to ends: a key takes its value with it."""
+    if text[token[0]] != '"':
+        return token[1]
+    end = _key_value_end(text, json_text, token[1])
+    return token[1] if end is None else end
 
 
 def _reaches_next_token(json_text: JsonText, value_end: int, end: int) -> bool:
@@ -149,28 +163,30 @@ def _escape_end(escapes: list[Range], at: int) -> int:
     return at if escape is None else escape[1]
 
 
-def swallowed_strings(
+def swallowed_regions(
     text: str, hits: list[tuple[str, int, int]], json_text: JsonText
 ) -> list[Range]:
-    """The content of each string that a hit ran over (SPEC 9.1): a hit that starts inside a string stays
-    inside it, and a string whose opening quote lies in the part of the hit past that string's closing quote
-    is scanned on its own. `hits` are ordered by start."""
+    """The stretches to scan on their own (SPEC 9.1): a hit that starts inside a string stays inside it, and
+    what it ran over runs from that string's closing quote to the end of the member the hit ends in.
+    `hits` are ordered by start."""
     tokens = json_text.tokens
     found: list[Range] = []
-    done: set[int] = set()
+    covered = 0
     at = 0
     for _rule_id, start, end in hits:
         while at < len(tokens) and tokens[at][1] <= start:
             at += 1
         if at >= len(tokens) or tokens[at][0] > start or text[tokens[at][0]] != '"':
             continue
-        index = at + 1
-        while index < len(tokens) and tokens[index][0] < end:
-            left, right = tokens[index]
-            if text[left] == '"' and index not in done:
-                done.add(index)
-                found.append((left + 1, right - 1))
-            index += 1
+        last = tokens[_first_token_from(tokens, end) - 1]
+        if last[0] < tokens[at][1]:
+            continue
+        left = max(tokens[at][1], covered)
+        right = _member_end(text, json_text, last)
+        if left >= right:
+            continue
+        covered = right
+        found.append((left, right))
     return found
 
 

@@ -4,7 +4,7 @@ import json
 from collections.abc import Callable
 
 from ._detect import Detect, Hit, detect, detect_full_rules, detect_raw, merge_hits, scan_floor, splice
-from ._json_text import JsonText, json_tokens, swallowed_strings, widen_json_hits
+from ._json_text import JsonText, json_tokens, swallowed_regions, widen_json_hits
 from ._placeholder import build_read_placeholder
 from ._spec import ALGORITHMS
 from ._units import to_units
@@ -41,9 +41,9 @@ def scan_units(
 def _rescan_swallowed(
     units: str, ordered: list[Hit], json_text: JsonText, options: Detect, full_tier: bool
 ) -> list[Hit]:
-    """The hits of the rules over each string that a hit ran over, on its own (SPEC 9.1)."""
+    """The hits of the rules over each stretch that a hit ran over, on its own (SPEC 9.1)."""
     found: list[Hit] = []
-    for start, end in swallowed_strings(units, ordered, json_text):
+    for start, end in swallowed_regions(units, ordered, json_text):
         content = units[start:end]
         full: list[Hit] = []
         if full_tier and len(content) >= scan_floor(options):
