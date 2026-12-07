@@ -11,7 +11,7 @@
  */
 import type { Mode } from '../diff/protocol.ts';
 import { isWholePlaceholder, ruleOf, splitPlaceholders, suffixOf } from './placeholder.ts';
-import { syntaxOf, type Syntax } from './json-syntax.ts';
+import { isJsonDocument, syntaxOf, type Syntax } from './json-syntax.ts';
 
 /** A redacted range of one atom (a text, a string leaf, a key or a number leaf): units `start` to `end`. */
 export type Span = { start: number; end: number; label: string };
@@ -114,7 +114,7 @@ function withoutQuotes(literals: string[], chosen: number[]): string[] | null {
 
 /** A token that a number, a literal or a container of the input stands in for: no string token. */
 function isPlainToken(text: string): boolean {
-    return !text.startsWith(QUOTE) && syntaxOf(text) !== null;
+    return !text.startsWith(QUOTE) && isJsonDocument(text);
 }
 
 /** The quotes that an output writes around a placeholder for a token that the input had without quotes
@@ -195,6 +195,14 @@ function pairKeys(input: Members, output: Members): [string, string][] | null {
     return pairs;
 }
 
+/** An output object has the keys of its input in the order of the input, each under its own name or its
+ *  replacement: a redaction changes the keys and values, it does not move them. */
+function keepsOrder(input: Members, output: Members, pairs: [string, string][]): boolean {
+    const renamed = new Map(pairs);
+    const expected = Object.keys(input).map((key) => renamed.get(key));
+    return Object.keys(output).every((key, index) => key === expected[index]);
+}
+
 function walk(input: unknown, output: unknown, path: Path, coverage: Coverage): boolean {
     if (typeof input === 'string' && typeof output === 'string') {
         const spans = alignText(input, output, path.length === 0);
@@ -208,7 +216,7 @@ function walk(input: unknown, output: unknown, path: Path, coverage: Coverage): 
     }
     if (isRecord(input) && isRecord(output)) {
         const pairs = pairKeys(input, output);
-        if (pairs === null) return false;
+        if (pairs === null || !keepsOrder(input, output, pairs)) return false;
         return pairs.every(([inKey, outKey]) => {
             if (inKey !== outKey) {
                 const spans = alignText(inKey, outKey);
@@ -284,13 +292,9 @@ function isCovered(units: Array<[number, number]>, unit: number): boolean {
     return units.some(([from, to]) => from <= unit && unit < to);
 }
 
-function anyCovered(units: Array<[number, number]>, from: number, to: number): boolean {
-    return units.some(([start, end]) => start < to && from < end);
-}
-
 /** A unit of a value in a JSON document: not structure, and not the backslash of an escape sequence. */
 function isValueUnit(syntax: Syntax, unit: number): boolean {
-    return syntax.structure[unit] === 0 && syntax.escapes.get(unit)?.lead !== unit;
+    return syntax.structure[unit] === 0 && !syntax.backslashes.has(unit);
 }
 
 /** The runs of value units of `spans`. */
@@ -309,13 +313,12 @@ function valueSpans(spans: Span[] | undefined, syntax: Syntax): Span[] {
 }
 
 /** True when `span` has a unit that `by` does not cover and that is value text of the document: structure
- *  never counts, and a unit of an escape sequence counts only when the escaped character is uncovered. */
+ *  and the backslash of an escape never count, every other unit counts on its own (the escaped character,
+ *  each hex digit of a `u` escape). */
 function leaksValue(span: Span, by: Span[] | undefined, syntax: Syntax): boolean {
     const units = mergedUnits(by);
     for (let unit = span.start; unit < span.end; unit++) {
-        if (isCovered(units, unit) || syntax.structure[unit] === 1) continue;
-        const escape = syntax.escapes.get(unit);
-        if (escape === undefined || !anyCovered(units, escape.lead + 1, escape.end)) return true;
+        if (isValueUnit(syntax, unit) && !isCovered(units, unit)) return true;
     }
     return false;
 }
@@ -459,6 +462,27 @@ export function approvalScope(approved: string, baseline: string): ApprovalScope
     if (approved === baseline) return 'apply';
     const newer = isReleaseTag(baseline) && compareReleases(baseline, approved) > 0;
     return newer ? 'newer-baseline' : 'other';
+}
+
+/** The vector case a case id belongs to: a matrix id (`matrix:FILE:CASE:WRAPPER:MODE`) without its wrapper
+ *  and mode, any other id as it is. */
+export function vectorCaseOf(id: string): string {
+    if (!id.startsWith('matrix:')) return id;
+    return id.split(':').slice(0, -2).join(':');
+}
+
+/** A `leak` approval with a `*` may stand for the runs of one vector case only (one vector file, one full
+ *  case name). One line for each that matches the runs of two or more, naming them. */
+export function broadLeakApprovals(approvals: Approval[], ids: string[]): string[] {
+    const problems: string[] = [];
+    for (const entry of approvals) {
+        if (entry.class !== 'leak' || !entry.case.includes('*')) continue;
+        const cases = new Set(ids.filter((id) => matchesCase(entry.case, id)).map(vectorCaseOf));
+        if (cases.size < 2) continue;
+        const named = [...cases].join('; ');
+        problems.push(`leak approval ${entry.case} matches ${cases.size} vector cases: ${named}`);
+    }
+    return problems;
 }
 
 export type Judgement = { failing: RunFinding[]; approved: RunFinding[]; stale: Approval[] };

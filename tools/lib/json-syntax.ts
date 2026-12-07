@@ -5,15 +5,12 @@
  * the redaction of a JSON document may not hide its syntax, and an output that did is no valid JSON.
  */
 
-/** An escape sequence of a string: `lead` is its backslash, the units from `lead + 1` to `end` are the
- *  escaped character (`\"`) or the `u` and its four digits (`é`). */
-export type Escape = { lead: number; end: number };
-
 export type Syntax = {
     /** 1 for a unit of the structure, 0 for a unit of a value. */
     structure: Uint8Array;
-    /** The escape sequence of every unit that belongs to one. */
-    escapes: Map<number, Escape>;
+    /** The backslash of every escape sequence of a string: syntax, while the escaped character (or the `u`
+     *  and its four hex digits) is value text. */
+    backslashes: Set<number>;
 };
 
 const STRUCTURE_UNITS = new Set(['{', '}', '[', ']', ',', ':', ' ', '\t', '\n', '\r']);
@@ -39,11 +36,10 @@ export function isJsonContainer(text: string): boolean {
     }
 }
 
+/** Marks the backslash of the escape sequence at `lead`; returns the index after the sequence. */
 function markEscape(syntax: Syntax, lead: number, text: string): number {
-    const units = text[lead + 1] === 'u' ? UNICODE_ESCAPE_UNITS : SIMPLE_ESCAPE_UNITS;
-    const escape: Escape = { lead, end: lead + units };
-    for (let at = lead; at < escape.end; at++) syntax.escapes.set(at, escape);
-    return escape.end;
+    syntax.backslashes.add(lead);
+    return lead + (text[lead + 1] === 'u' ? UNICODE_ESCAPE_UNITS : SIMPLE_ESCAPE_UNITS);
 }
 
 /** The end of the string that opens at `open` (the index after its closing quote). */
@@ -58,7 +54,7 @@ function markString(syntax: Syntax, text: string, open: number): number {
 /** The syntax of `text`, or null when `text` is not a whole valid JSON document. */
 export function syntaxOf(text: string): Syntax | null {
     if (!isJsonDocument(text)) return null;
-    const syntax: Syntax = { structure: new Uint8Array(text.length), escapes: new Map() };
+    const syntax: Syntax = { structure: new Uint8Array(text.length), backslashes: new Set() };
     let at = 0;
     while (at < text.length) {
         const unit = text[at] as string;

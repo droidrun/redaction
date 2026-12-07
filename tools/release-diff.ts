@@ -30,6 +30,7 @@ import { readChecked } from './lib/json-files.ts';
 import { propertyCases, DEFAULT_SEED } from './lib/json-property.ts';
 import {
     approvalScope,
+    broadLeakApprovals,
     classify,
     clip,
     columnOf,
@@ -376,6 +377,7 @@ async function main(): Promise<void> {
     if (unchecked) console.log('gap closure is not checked with --seed');
     const problems = [
         ...gapProblems(gaps.gaps, titles),
+        ...broadLeakApprovals(approvals, cases.map((item) => item.id)),
         ...listed(judged.failing.map(describe), show),
         ...judged.stale.map((entry) => `stale approval: ${entry.class} ${entry.mode} ${entry.case}`),
         ...listed(known.unknown.map(describeFailure), show),

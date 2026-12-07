@@ -7,6 +7,7 @@ import {
     alignText,
     alignValue,
     approvalScope,
+    broadLeakApprovals,
     classify,
     columnOf,
     judge,
@@ -306,4 +307,46 @@ test('an approved leak passes and is reported apart from the other changes', () 
     const judged = judge([run], [approve('leak', 'compat', 'case-1')]);
     expect(judged.failing).toEqual([]);
     expect(judged.approved).toEqual([run]);
+});
+
+test('every unit of an escape is value text on its own, the backslash is syntax', () => {
+    const input = '"password=\\u0041"';
+    const baseline = '"password=[REDACTED:k]"';
+    const digitsShown = '"password=[REDACTED:k]0041"';
+    const finding = classify(input, baseline, digitsShown);
+    expect(finding?.cls).toBe('leak');
+    expect(classify(input, digitsShown, baseline)?.cls).toBe('widened');
+    const keepsBackslash = classify(input, baseline, '"password=\\[REDACTED:k]"');
+    expect(keepsBackslash).toBeNull();
+});
+
+test('a leak approval with a star may stand for one vector case only', () => {
+    const entry = approve('leak', 'compat', 'matrix:keywords:feedback:*');
+    const ids = [
+        'matrix:keywords:feedback: token=Basic hunter2:plain:compat',
+        'matrix:keywords:feedback: token=Basic hunter2:yaml:compat',
+        'matrix:keywords:feedback: sessionid: hunter2:plain:compat',
+    ];
+    const problems = broadLeakApprovals([entry], ids);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('matrix:keywords:feedback: token=Basic hunter2');
+    expect(problems[0]).toContain('matrix:keywords:feedback: sessionid: hunter2');
+    const narrow = approve('leak', 'compat', 'matrix:keywords:feedback: token=Basic hunter2:*');
+    expect(broadLeakApprovals([narrow], ids)).toEqual([]);
+    expect(broadLeakApprovals([approve('widened', 'compat', 'matrix:*')], ids)).toEqual([]);
+    expect(broadLeakApprovals([approve('leak', 'compat', ids[0] as string)], ids)).toEqual([]);
+});
+
+test('an output that moves the keys of an object is unaligned', () => {
+    const input = { a: 1, b: 2 };
+    expect(classify(input, { a: 1, b: 2 }, { b: 2, a: 1 })?.cls).toBe('unaligned');
+    expect(classify(input, { b: 2, a: 1 }, { a: 1, b: 2 })?.cls).toBe('unaligned');
+});
+
+test('a replaced key keeps its place among the keys', () => {
+    const input = { first: 1, 'password=x': 2, last: 3 };
+    const inPlace = { first: 1, '[REDACTED:k]': 2, last: 3 };
+    const moved = { first: 1, last: 3, '[REDACTED:k]': 2 };
+    expect(classify(input, inPlace, inPlace)).toBeNull();
+    expect(classify(input, inPlace, moved)?.cls).toBe('unaligned');
 });
