@@ -1203,9 +1203,15 @@ mode and the boolean option `pii` (default false, 9.5).
    `(size-limit, 0, length)`.
 2. If `length < 8` in `compat` without `pii`: return the text and no hits (in `strict`, and with `pii`, the text is scanned).
 3. Detect once and splice once. If no hits, return unchanged. If the whole source is valid JSON, grow
-   each hit to the syntax unit it touches before splicing, so the result stays valid JSON:
+   each hit to the syntax unit it touches before splicing, so the result stays valid JSON. Each rule's hit
+   grows on its own, in order of start (equal starts in rule order), before the hits are merged; the grown
+   ranges are then merged. A merged hit that starts in one string and runs past its closing quote therefore
+   cannot hide a hit the merge absorbed in a later string:
    - A hit inside one string stays inside its content (the quotes stay) and grows to cover any escape
-     sequence it would split. The placeholder is spliced as JSON-escaped content.
+     sequence it would split. The placeholder is spliced as JSON-escaped content. Every string whose opening
+     quote lies in the part of such a hit past the closing quote is also scanned on its own: the rules run over
+     the string's content as a text (with the full-tier rules in the full tier), and the hits they find join
+     the hits to grow. The reported hits are then merged with them.
    - A hit that starts at the `{` or `[` of a value replaces that whole value, up to its matching bracket.
    - A hit that starts inside a number, `true`, `false` or `null` token replaces the whole token. Syntax after
      the token that the hit also covers stays.
@@ -1217,7 +1223,7 @@ mode and the boolean option `pii` (default false, 9.5).
    - If one hit reaches into a second value, return the JSON string `"[REDACTED:error]"` with the single
      full-source `error` hit. This also holds for a hit that starts between values and reaches a token.
 
-   Preserve original hit ranges. Size-limit results are unchanged. Invalid JSON source uses the ordinary
+   The reported hits are the merged hits with their original ranges. Size-limit results are unchanged. Invalid JSON source uses the ordinary
    text splice.
 4. An unexpected failure at any point (both modes): return `[REDACTED:redaction-failed]` and the hit
    `(redaction-failed, 0, 0)`.
@@ -1525,14 +1531,16 @@ that expects the miss, so closing one later changes no existing vector.
   Redact parsed JSON for structured data.
 - **Seed phrases under a mnemonic key**: `mnemonic` is a key word in no mode, so the value of `{"mnemonic": "..."}` as text
   stays visible.
-- **Numbers under a secret key in text**: a number is replaced by a bare placeholder, so `{"password":123456789}` becomes
-  `{"password":[REDACTED:generic-keyword]}`, which is not valid JSON.
-- **Values that run to the end of the line in JSON text**: a label at the end of a string value (`Token :`) makes the
-  rule read what follows the closing quote as its value, so the placeholder lands between the members:
-  `{"a":"x Token :","b":1}` gives `{"a":"x Token :"[REDACTED:generic-keyword]"b":1}` in `strict`. A header at the end of a
-  string value, a URL with userinfo, a connection string and an unterminated quote (which fails closed on purpose, 4.18)
-  do the same; the output is no longer valid JSON.
+- **Numbers under a secret key in text**: `strict` does not replace a number under `credentials`
+  (`{"credentials":94122287}` stays visible, also with 18 digits or more); under `password`, `secret` and the other keys that
+  hold numbers it becomes a quoted placeholder (`{"password":123456789}` gives `{"password":"[REDACTED:generic-keyword]"}`).
+- **Values that run to the end of the line in JSON text**: a label, header, URL with userinfo or connection string at the end
+  of a string value is replaced up to the closing quote and the output stays valid JSON (9.1). A pair behind escaped quotes,
+  a Bearer credential in quotes and an unterminated quote at the end of such a value can stay visible.
 - **Quoting added by the surrounding text**: in a JSON string, an array item, a YAML list or a quoted argument the quotes of
   a vector become escapes (`\"`) or sit inside other quotes. The pair, header and `aws_account_id` rules then read the
   backslash as part of the value or do not see the quote: `{\"sessionid\":\"hunter2\"}` stays visible, and some kept
   stand-ins (`Authorization: Basic [REDACTED:x]`) are redacted. The context matrix lists the vectors.
+  The exact localized password names of section 6 are not read after an opening single quote (`'Passwort=geheim123'`) or
+  between escaped quotes (`{\"passwort\":\"geheim123\"}` inside a string), and a seed phrase under a key in escaped quotes
+  (`{\"seed\":abandon ability able about}` inside a string) stays visible in both modes.
