@@ -15,7 +15,7 @@
  * become `[REDACTED:size-limit]`; an `Error` is read as name/message/stack and
  * an object with `toJSON` as its `toJSON()` result, then scanned.
  */
-import { appendHits, limitPlaceholder, type Hit } from './hits.js';
+import { appendHits, dedupeRanges, limitPlaceholder, type Hit } from './hits.js';
 import type { RedactMode } from './mode.js';
 import {
     KEY_CONTEXT_RULE_ID,
@@ -31,7 +31,7 @@ import { redactKey } from './redact-key.js';
 import { buildReadPlaceholder } from './placeholder.js';
 import { ALGORITHMS_SPEC } from './spec.js';
 import { runStrictSync, strictLimits, strictWalk, type LeafResult } from './strict.js';
-import { detectSyncHits, type DetectOpts } from './sync-rules.js';
+import { detectRawHits, detectSyncHits, type DetectOpts } from './sync-rules.js';
 import { spliceText } from './text-json.js';
 import { jsonScanFor } from './json-tokens.js';
 
@@ -70,7 +70,9 @@ function scanText(text: string, maxChars: number, detect: DetectOpts): { text: s
         return { text: buildReadPlaceholder(SIZE_LIMIT), hits: [hit] };
     }
     const scanJson = jsonScanFor(text);
-    return spliceText(text, detectSyncHits(text, detect, [], scanJson), scanJson);
+    const raw = detectRawHits(text, detect, [], scanJson);
+    const rescan = (content: string): Hit[] => detectRawHits(content, detect);
+    return spliceText(text, dedupeRanges(raw), scanJson, { raw, rescan });
 }
 
 /** Redact a string with the sync rules. Never throws (a non-string is turned

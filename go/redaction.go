@@ -180,21 +180,24 @@ func (e *engine) scan(units []uint16, mode scanMode, rec *recorder) []uint16 {
 	t := newText(units)
 	opts := mode.detect()
 	capHit := mode.tier == TierFull && mode.strict && len(units) > e.spec.algorithms.Full.ScanCap
-	var hits []hit
+	var raw []hit
+	fullTier := mode.tier == TierFull
 	if mode.tier == TierFull {
 		var finished bool
-		hits, finished = e.tryDetect(func() []hit {
-			return e.detectFull(t, opts)
+		raw, finished = e.tryDetect(func() []hit {
+			return e.detectFullRaw(t, opts)
 		})
 		if !finished && !mode.strict {
-			hits, finished = e.tryDetect(func() []hit { return e.detect(t, opts) })
+			fullTier = false
+			raw, finished = e.tryDetect(func() []hit { return e.detectRaw(t, opts) })
 		}
 		if !finished {
 			return e.errorText(rec)
 		}
 	} else {
-		hits = e.detect(t, opts)
+		raw = e.detectRaw(t, opts)
 	}
+	hits := mergeHits(raw)
 	if capHit {
 		sizeLimit := e.spec.algorithms.RuleIDs.SizeLimit
 		hits = mergeHits(append(hits, hit{id: sizeLimit, start: e.spec.algorithms.Full.ScanCap, end: len(units)}))
@@ -205,9 +208,13 @@ func (e *engine) scan(units []uint16, mode scanMode, rec *recorder) []uint16 {
 	}
 	if mode.preserveJSON && !capHit {
 		if json := t.wholeJSON(); json != nil {
-			out, safe := e.spliceJSONText(units, hits, json)
+			again := e.rescanSwallowed(units, sortedByStart(raw), json, opts, fullTier)
+			out, safe := e.spliceJSONText(units, append(raw[:len(raw):len(raw)], again...), json)
 			if !safe {
 				return decodeUTF8(string(appendString(nil, e.errorText(rec))))
+			}
+			if len(again) != 0 {
+				hits = mergeHits(append(hits[:len(hits):len(hits)], again...))
 			}
 			rec.addHits(hits)
 			return out
@@ -216,6 +223,27 @@ func (e *engine) scan(units []uint16, mode scanMode, rec *recorder) []uint16 {
 
 	rec.addHits(hits)
 	return e.splice(units, hits)
+}
+
+// rescanSwallowed runs the rules over each string that a hit ran over, on its own (SPEC 9.1), and
+// returns their hits at the offsets of the whole text.
+func (e *engine) rescanSwallowed(
+	units []uint16, ordered []hit, json *jsonTextScan, opts detectOpts, fullTier bool,
+) []hit {
+	var found []hit
+	for _, content := range json.swallowedStrings(units, ordered) {
+		part := newText(units[content.start:content.end])
+		var inner []hit
+		if fullTier {
+			inner = e.detectFullRaw(part, opts)
+		} else {
+			inner = e.detectRaw(part, opts)
+		}
+		for _, h := range inner {
+			found = append(found, hit{id: h.id, start: h.start + content.start, end: h.end + content.start})
+		}
+	}
+	return found
 }
 
 func unitsToString(units []uint16) string {

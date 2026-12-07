@@ -226,10 +226,43 @@ func (s *jsonTextScan) labelValueEnd(units []uint16, at int) int {
 	return s.tokens[sort.Search(len(s.tokens), func(i int) bool { return s.tokens[i].start >= value })].end
 }
 
+// swallowedStrings returns the content of each string that a hit ran over (SPEC 9.1): a hit that starts
+// inside a string stays inside it, and a string whose opening quote lies in the part of the hit past that
+// string's closing quote is scanned on its own. The hits are ordered by start.
+func (s *jsonTextScan) swallowedStrings(units []uint16, hits []hit) []span {
+	var found []span
+	done := map[int]bool{}
+	at := 0
+	for _, h := range hits {
+		for at < len(s.tokens) && s.tokens[at].end <= h.start {
+			at++
+		}
+		if at == len(s.tokens) || s.tokens[at].start > h.start || units[s.tokens[at].start] != '"' {
+			continue
+		}
+		for next := at + 1; next < len(s.tokens) && s.tokens[next].start < h.end; next++ {
+			token := s.tokens[next]
+			if units[token.start] != '"' || done[next] {
+				continue
+			}
+			done[next] = true
+			found = append(found, span{token.start + 1, token.end - 1})
+		}
+	}
+	return found
+}
+
+// sortedByStart is the hits ordered by start; equal starts keep their order.
+func sortedByStart(hits []hit) []hit {
+	sorted := append([]hit(nil), hits...)
+	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].start < sorted[j].start })
+	return sorted
+}
+
 // spliceJSONText replaces the widened hits of a validated source; only a hit that spans two values
-// is unsafe.
-func (e *engine) spliceJSONText(units []uint16, hits []hit, scan *jsonTextScan) ([]uint16, bool) {
-	widened, ok := widenJSONHits(units, hits, scan)
+// is unsafe. The hits are those before the merge: each is widened on its own, in order of start.
+func (e *engine) spliceJSONText(units []uint16, raw []hit, scan *jsonTextScan) ([]uint16, bool) {
+	widened, ok := widenJSONHits(units, sortedByStart(raw), scan)
 	if !ok {
 		return nil, false
 	}

@@ -149,6 +149,31 @@ def _escape_end(escapes: list[Range], at: int) -> int:
     return at if escape is None else escape[1]
 
 
+def swallowed_strings(
+    text: str, hits: list[tuple[str, int, int]], json_text: JsonText
+) -> list[Range]:
+    """The content of each string that a hit ran over (SPEC 9.1): a hit that starts inside a string stays
+    inside it, and a string whose opening quote lies in the part of the hit past that string's closing quote
+    is scanned on its own. `hits` are ordered by start."""
+    tokens = json_text.tokens
+    found: list[Range] = []
+    done: set[int] = set()
+    at = 0
+    for _rule_id, start, end in hits:
+        while at < len(tokens) and tokens[at][1] <= start:
+            at += 1
+        if at >= len(tokens) or tokens[at][0] > start or text[tokens[at][0]] != '"':
+            continue
+        index = at + 1
+        while index < len(tokens) and tokens[index][0] < end:
+            left, right = tokens[index]
+            if text[left] == '"' and index not in done:
+                done.add(index)
+                found.append((left + 1, right - 1))
+            index += 1
+    return found
+
+
 def widen_json_hits(
     text: str, hits: list[tuple[str, int, int]], json_text: JsonText
 ) -> tuple[list[tuple[str, int, int]], set[int]] | None:

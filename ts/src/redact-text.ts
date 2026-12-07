@@ -8,7 +8,7 @@ import { dedupeRanges, type Hit } from './hits.js';
 import type { RedactMode } from './mode.js';
 import { buildReadPlaceholder } from './placeholder.js';
 import { ALGORITHMS_SPEC } from './spec.js';
-import { detectSyncHits, scanFloor } from './sync-rules.js';
+import { detectRawHits, detectSyncHits, scanFloor } from './sync-rules.js';
 import { spliceText } from './text-json.js';
 import { jsonScanFor, type JsonScan } from './json-tokens.js';
 
@@ -113,7 +113,10 @@ export async function redactText(
         const custom = await opts.detect?.(text);
         if (opts.detect && !Array.isArray(custom)) throw new TypeError('Detector must return hits');
         const full = custom ? [] : collectFull(text, opts);
-        return spliceText(text, custom ?? detectSyncHits(text, opts, full, scanJson), scanJson, opts.last4 === true);
+        const raw = custom ?? detectRawHits(text, opts, full, scanJson);
+        const rescan = custom ? undefined : rescanFull(opts);
+        const last4 = opts.last4 === true;
+        return spliceText(text, custom ?? dedupeRanges(raw), scanJson, { last4, raw, rescan });
     } catch (err) {
         // Deliberately omit err.message — see doc comment above.
         emitEvent(opts, 'redaction.detect.failed', {
@@ -123,11 +126,18 @@ export async function redactText(
     }
 }
 
+/** One string's content scanned on its own with the rules of the entry point (standard and full tier). */
+function rescanFull(opts: RedactTextOpts): (content: string) => Hit[] {
+    return (content) => detectRawHits(content, opts, collectFull(content, opts));
+}
+
 /** The scanners failed: the deterministic rules still run, and if they fail too
  *  the text is replaced. A scan failure never lets a secret through. */
 function degradedRedaction(text: string, opts: RedactTextOpts, scanJson: JsonScan): { text: string; hits: Hit[] } {
     try {
-        return spliceText(text, detectSyncHits(text, { pii: opts.pii }, [], scanJson), scanJson);
+        const raw = detectRawHits(text, { pii: opts.pii }, [], scanJson);
+        const rescan = (content: string): Hit[] => detectRawHits(content, { pii: opts.pii });
+        return spliceText(text, dedupeRanges(raw), scanJson, { raw, rescan });
     } catch {
         const hit: Hit = { ruleId: ERROR_RULE_ID, range: [0, 0] };
         return { text: buildReadPlaceholder(ERROR_RULE_ID), hits: [hit] };
@@ -154,9 +164,9 @@ async function redactTextStrict(text: string, opts: RedactTextOpts): Promise<{ t
             rest.push({ ruleId: sizeLimit, range: [MAX_TOTAL_SCAN_LEN, text.length] });
         }
         const scanJson = jsonScanFor(text);
-        return spliceText(text, dedupeRanges([
-            ...(custom ?? detectSyncHits(text, opts, full, scanJson)), ...rest,
-        ]), scanJson);
+        const raw = [...(custom ?? detectRawHits(text, opts, full, scanJson)), ...rest];
+        const rescan = custom ? undefined : rescanFull(opts);
+        return spliceText(text, dedupeRanges(raw), scanJson, { raw, rescan });
     } catch (err) {
         emitEvent(opts, 'redaction.detect.failed', {
             errorName: err instanceof Error ? err.constructor.name : typeof err,

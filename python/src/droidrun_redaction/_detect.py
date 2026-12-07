@@ -129,6 +129,14 @@ def detect(
     units: str, options: Detect, full: tuple[Hit, ...] | list[Hit], json_text: JsonText | None
 ) -> list[Hit]:
     """The merged hits of the standard rules of `options` over the whole unit string."""
+    return merge_hits(detect_raw(units, options, full, json_text))
+
+
+def detect_raw(
+    units: str, options: Detect, full: tuple[Hit, ...] | list[Hit], json_text: JsonText | None
+) -> list[Hit]:
+    """The hits of `detect` before the merge: one per rule match, in rule order. A whole JSON text widens
+    each of them on its own (SPEC 9.1), so a merged range cannot hide a hit it absorbed."""
     if len(units) < scan_floor(options):
         return []
     hits = _collect(_STRICT if options.strict else _COMPAT, units)
@@ -138,7 +146,7 @@ def detect(
         (_MNEMONIC_RULE["id"], start, end)
         for start, end in _MNEMONIC(units, selected, json_text)
     ]
-    return merge_hits([*full, *hits, *mnemonic, *pii])
+    return [*full, *hits, *mnemonic, *pii]
 
 
 def detect_full_rules(units: str) -> list[Hit]:

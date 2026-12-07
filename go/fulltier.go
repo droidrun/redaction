@@ -45,10 +45,15 @@ func (e *engine) detectFullWindows(t *text) []hit {
 // detectFull is the full tier's `detect`: the merge of the full-tier hits and the standard hits (the
 // full-tier hits come first, so on an equal start their rule id wins).
 func (e *engine) detectFull(t *text, opts detectOpts) []hit {
+	return mergeHits(e.detectFullRaw(t, opts))
+}
+
+// detectFullRaw is `detectFull` before the merge.
+func (e *engine) detectFullRaw(t *text, opts detectOpts) []hit {
 	if t.length() < e.scanFloor(opts) {
 		return nil
 	}
-	return e.detect(t, opts, e.detectFullWindows(t)...)
+	return e.detectRaw(t, opts, e.detectFullWindows(t)...)
 }
 
 // tryDetect runs a detector and reports whether it finished; a panic is a failure.

@@ -75,10 +75,21 @@ function collectPiiHits(text: string): Hit[] {
  *  ranges merged. Earlier rules win equal starts (the merged hit keeps the first
  *  rule's id). */
 export function detectSyncHits(text: string, opts: DetectOpts = {}, full: readonly Hit[] = [], scanJson?: JsonScan): Hit[] {
+    return dedupeRanges(detectRawHits(text, opts, full, scanJson));
+}
+
+/** The hits of `detectSyncHits` before the merge: one per rule match, in rule order. A whole JSON text
+ *  widens each of them on its own (SPEC 9.1), so a merged range cannot hide a hit it absorbed. */
+export function detectRawHits(
+    text: string,
+    opts: DetectOpts = {},
+    full: readonly Hit[] = [],
+    scanJson?: JsonScan,
+): Hit[] {
     if (text.length < scanFloor(opts)) return [];
     const hits = collectHits(RULE_LISTS[opts.mode ?? 'compat'], text);
     const pii = opts.pii === true ? collectPiiHits(text) : [];
     const selected = dedupeRanges([...full, ...hits, ...pii]).map((hit) => hit.range);
     const mnemonicHits = scanMnemonic(text, selected, scanJson).map((range) => ({ ruleId: MNEMONIC_ID, range }));
-    return dedupeRanges([...full, ...hits, ...mnemonicHits, ...pii]);
+    return [...full, ...hits, ...mnemonicHits, ...pii];
 }

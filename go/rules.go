@@ -308,6 +308,12 @@ func (e *engine) scanFloor(opts detectOpts) int {
 
 // detect is the standard tier on a whole text: every rule of the list in order, hits merged.
 func (e *engine) detect(t *text, opts detectOpts, full ...hit) []hit {
+	return mergeHits(e.detectRaw(t, opts, full...))
+}
+
+// detectRaw is `detect` before the merge: one hit per rule match, in rule order. A whole JSON text
+// widens each of them on its own (SPEC 9.1), so a merged span cannot hide a hit it absorbed.
+func (e *engine) detectRaw(t *text, opts detectOpts, full ...hit) []hit {
 	if t.length() < e.scanFloor(opts) {
 		return nil
 	}
@@ -361,7 +367,7 @@ func (e *engine) detect(t *text, opts detectOpts, full ...hit) []hit {
 		}
 		hits = append(hits[:piiStart], append(mnemonicHits, hits[piiStart:]...)...)
 	}
-	return mergeHits(hits)
+	return hits
 }
 
 // collectHits runs every rule of the list over the text, in order, and tags each span with its rule.

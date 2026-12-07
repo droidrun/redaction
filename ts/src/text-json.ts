@@ -6,15 +6,31 @@ import { ALGORITHMS_SPEC } from './spec.js';
 /** What a hit becomes in whole valid JSON: string content, a whole scalar token, or a whole container. */
 type Widened = { ruleId: string; start: number; end: number; kind: 'content' | 'scalar' | 'container' };
 
+/** What `spliceText` needs besides the merged hits. */
+export type SpliceOpts = {
+    last4?: boolean;
+    /** The hits before the merge: a whole JSON text widens each on its own (default: the merged hits). */
+    raw?: readonly Hit[];
+    /** The hits of the rules over one string's content on its own (offsets within the content). */
+    rescan?: (content: string) => Hit[];
+};
+
 /** Splice one set of hits, escaping placeholders where the source is serialized JSON. */
-export function spliceText(text: string, hits: Hit[], scanJson: JsonScan, last4 = false): { text: string; hits: Hit[] } {
+export function spliceText(
+    text: string,
+    hits: Hit[],
+    scanJson: JsonScan,
+    { last4 = false, raw = hits, rescan }: SpliceOpts = {},
+): { text: string; hits: Hit[] } {
     if (!hits.length) return { text, hits };
     if (hits.some(({ ruleId }) => ruleId === ALGORITHMS_SPEC.ruleIds.sizeLimit)) {
         return { text: applyHits(text, hits, last4), hits };
     }
     const json = scanJson();
     if (!json) return { text: applyHits(text, hits, last4), hits };
-    const widened = widenHits(text, dedupeRanges(hits), json);
+    const again = rescan ? rescanSwallowed(text, byStart(raw), json, rescan) : [];
+    const reported = again.length ? dedupeRanges([...hits, ...again]) : hits;
+    const widened = widenHits(text, byStart([...raw, ...again]), json);
     if (!widened) {
         const error = ALGORITHMS_SPEC.ruleIds.error;
         const hit: Hit = { ruleId: error, range: [0, text.length] };
@@ -34,7 +50,41 @@ export function spliceText(text: string, hits: Hit[], scanJson: JsonScan, last4 
         cursor = end;
     }
     parts.push(text.slice(cursor));
-    return { text: parts.join(''), hits };
+    return { text: parts.join(''), hits: reported };
+}
+
+/** A hit that starts inside a string and runs past its closing quote stays inside that string, and the
+ *  strings it runs over would lose the hits the rules did not make there. Each string whose opening quote
+ *  lies in the part past the closing quote is scanned on its own (SPEC 9.1). */
+function rescanSwallowed(
+    text: string,
+    hits: readonly Hit[],
+    json: JsonTokens,
+    rescan: (content: string) => Hit[],
+): Hit[] {
+    const found: Hit[] = [];
+    const done = new Set<number>();
+    let at = 0;
+    for (const { range: [start, end] } of hits) {
+        while (at < json.tokens.length && json.tokens[at]!.end <= start) at++;
+        const token = json.tokens[at];
+        if (token === undefined || token.start > start || token.kind !== 'string') continue;
+        for (let next = at + 1; next < json.tokens.length && json.tokens[next]!.start < end; next++) {
+            const swallowed = json.tokens[next]!;
+            if (swallowed.kind !== 'string' || done.has(next)) continue;
+            done.add(next);
+            const content = text.slice(swallowed.start + 1, swallowed.end - 1);
+            const offset = swallowed.start + 1;
+            for (const { ruleId, range } of rescan(content)) {
+                found.push({ ruleId, range: [range[0] + offset, range[1] + offset] });
+            }
+        }
+    }
+    return found;
+}
+
+function byStart(hits: readonly Hit[]): Hit[] {
+    return [...hits].sort((a, b) => a.range[0] - b.range[0]);
 }
 
 /** Grow each hit to the JSON syntax unit it touches, or null if one hit spans two values (SPEC 9.1).
