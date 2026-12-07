@@ -131,7 +131,9 @@ def _ordinary_end(text: str, start: int, limit: int, label: re.Pattern[str]) -> 
     return end
 
 
-def prepare_mnemonic(rule: dict[str, Any]) -> Callable[[str, tuple[Range, ...], JsonText | None], list[Range]]:
+def prepare_mnemonic(
+    rule: dict[str, Any],
+) -> Callable[[str, tuple[Range, ...], JsonText | None], list[Range]]:
     """Keyed mnemonic values followed by maximal same-line BIP39 runs (SPEC 4.25)."""
     label = compile_pattern(rule["label"])
     token = compile_pattern(rule["pattern"])

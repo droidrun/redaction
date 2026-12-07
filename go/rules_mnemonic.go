@@ -243,7 +243,8 @@ func (r *mnemonicRule) scanWords(t *text, at, limit int, parts []span, boundarie
 			prior = units[at]
 			at = r.plainEnd(units, at+1, limit)
 		}
-		if at >= limit || boundaries[at] == jsonBoolean || (at > 0 && r.nextLabel.MatchString(t.mapped[t.byteAt(at-1):])) {
+		atLabel := at > 0 && r.nextLabel.MatchString(t.mapped[t.byteAt(at-1):])
+		if at >= limit || boundaries[at] == jsonBoolean || atLabel {
 			break
 		}
 		end := r.wordEnd(units, at, limit)

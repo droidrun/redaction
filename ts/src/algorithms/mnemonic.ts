@@ -49,7 +49,12 @@ const QUOTED_KEY = {
 };
 // Whole JSON keys are exact. Heuristic raw-text lookahead has a fixed window per candidate.
 const KEY_LOOKAHEAD = 256;
-type JsonBoundaries = { scan: JsonTokens; keyStarts: Set<number>; stringEnds: Set<number>; booleanStarts: Set<number> };
+type JsonBoundaries = {
+    scan: JsonTokens;
+    keyStarts: Set<number>;
+    stringEnds: Set<number>;
+    booleanStarts: Set<number>;
+};
 
 /** A keyed atom may contain nonwords, but extension words must terminate at a gap or punctuation. */
 function scanWords(text: string, start: number, limit: number, parts: Range[], atLabel: (at: number) => boolean,

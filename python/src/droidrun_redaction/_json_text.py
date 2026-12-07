@@ -35,7 +35,7 @@ def is_json_text(text: str) -> bool:
 
 
 class JsonText(NamedTuple):
-    """The string and scalar tokens of a whole JSON text, and each `{` or `[` with the offset after its match."""
+    """The string and scalar tokens of a whole JSON text, and where each `{` or `[` ends."""
 
     tokens: list[Range]
     containers: dict[int, int]

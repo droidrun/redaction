@@ -17,7 +17,8 @@ export function spliceText(text: string, hits: Hit[], scanJson: JsonScan, last4 
     const widened = widenHits(text, dedupeRanges(hits), json);
     if (!widened) {
         const error = ALGORITHMS_SPEC.ruleIds.error;
-        return { text: JSON.stringify(buildReadPlaceholder(error)), hits: [{ ruleId: error, range: [0, text.length] }] };
+        const hit: Hit = { ruleId: error, range: [0, text.length] };
+        return { text: JSON.stringify(buildReadPlaceholder(error)), hits: [hit] };
     }
     const quoteValues = /^[ \t\r\n]*[{[]/.test(text);
     const parts: string[] = [];
@@ -76,7 +77,13 @@ function widenHit(
 
 /** A hit that starts between tokens replaces the whole value when it starts at a `{` or `[`.
  *  Otherwise it may only hold syntax without a bracket that opens a value. */
-function widenSyntax(text: string, ruleId: string, start: number, end: number, json: JsonTokens): Widened | null {
+function widenSyntax(
+    text: string,
+    ruleId: string,
+    start: number,
+    end: number,
+    json: JsonTokens,
+): Widened | null {
     const close = json.containers.get(start);
     if (close !== undefined) {
         if (reachesNextToken(json, close, end)) return null;

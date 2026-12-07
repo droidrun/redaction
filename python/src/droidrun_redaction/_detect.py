@@ -135,7 +135,9 @@ def _collect_pii(units: str) -> list[Hit]:
     return hits
 
 
-def detect(units: str, options: Detect, full: tuple[Hit, ...] | list[Hit], json_text: JsonText | None) -> list[Hit]:
+def detect(
+    units: str, options: Detect, full: tuple[Hit, ...] | list[Hit], json_text: JsonText | None
+) -> list[Hit]:
     """The merged hits of the standard rules of `options` over the whole unit string."""
     if len(units) < scan_floor(options):
         return []
