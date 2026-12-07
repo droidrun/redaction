@@ -140,7 +140,7 @@ strings and keys:
 | `ip` | IPv4 `192.0.2.123`, IPv6 `2001:db8::1`, `[fdab::cafe]:8080` (the address only, a port stays) | `version 1.2.3.4`, `android 14.0.0.1`, `999.1.1.1`, `std::vector` |
 | `otp` | codes before or after a recognized label (`482913 is your verification code`, `OTP code: 482913`) | `error code 5000`, `Invoice code: 482913`, `HTTP error: Code: 482913` |
 | `card` | `4111 1111 1111 1111` (13–19 digits, Luhn-valid) | Luhn-invalid numbers |
-| `iban` | `DE89 3704 0044 0532 0130 00` (known country length and valid checksum) | Same shape with a bad checksum |
+| `iban` | `DE89 3704 0044 0532 0130 00` (known country length and valid checksum) | Same shape with a bad checksum is no `iban` (`phone` and `card` may still match inside it) |
 
 Each placeholder uses the rule ID, for example `[REDACTED:iban]`. With the option a text of any length is scanned.
 See [SPEC](../spec/SPEC.md) §§4.19–4.24 and §15 for rules and limits. Mnemonic detection is part of the standard tier

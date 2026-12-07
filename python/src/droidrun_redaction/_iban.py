@@ -7,16 +7,16 @@ from ._patterns import Range, compile_pattern
 from ._runs import is_ascii_letter
 from ._spec import ALGORITHMS
 
-IbanScanner = Callable[[str], list[tuple[Range, bool]]]
+IbanScanner = Callable[[str], list[Range]]
 
 
 def prepare_iban(rule: dict[str, Any]) -> IbanScanner:
-    """Return country-length shapes and whether each passes mod-97 (SPEC 4.24)."""
+    """Return the IBAN-shaped ranges that pass mod-97 (SPEC 4.24)."""
     lead = compile_pattern(rule["pattern"])
     lengths = ALGORITHMS["ibanLengths"]
 
-    def scan(text: str) -> list[tuple[Range, bool]]:
-        shapes: list[tuple[Range, bool]] = []
+    def scan(text: str) -> list[Range]:
+        found: list[Range] = []
         position = 0
         while (match := lead.search(text, position)) is not None:
             start, end = match.span()
@@ -50,8 +50,8 @@ def prepare_iban(rule: dict[str, Any]) -> IbanScanner:
             for unit in compact[4:] + compact[:4]:
                 code = ord(unit)
                 remainder = (100 * remainder + code - 55 if code >= 65 else 10 * remainder + code - 48) % 97
-            valid = 2 <= check <= 98 and remainder == 1
-            shapes.append(((start, end), valid))
-        return shapes
+            if 2 <= check <= 98 and remainder == 1:
+                found.append((start, end))
+        return found
 
     return scan

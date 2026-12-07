@@ -104,34 +104,24 @@ def _collect(entries: list[tuple[str, _rules.Scanner]], units: str) -> list[Hit]
 
 def _collect_pii(units: str) -> list[Hit]:
     hits: list[Hit] = []
-    shapes: list[tuple[Range, bool]] = []
     segments: list[Range] = [(0, len(units))]
     for rule in _PII:
         if isinstance(rule, _IbanRule):
-            shapes = rule.scan(units)
             segments = []
             cursor = 0
-            for (start, end), valid in shapes:
-                if valid:
-                    hits.append((rule.rule_id, start, end))
-                    if cursor < start:
-                        segments.append((cursor, start))
-                    cursor = max(cursor, end)
+            for start, end in rule.scan(units):
+                hits.append((rule.rule_id, start, end))
+                if cursor < start:
+                    segments.append((cursor, start))
+                cursor = max(cursor, end)
             if cursor < len(units):
                 segments.append((cursor, len(units)))
             continue
         rule_id, scan = rule
         numeric = rule_id in ("phone", "card")
-        next_shape = 0
         for offset, limit in segments if numeric else [(0, len(units))]:
             for start, end in scan(units[offset:limit]):
-                start, end = start + offset, end + offset
-                if numeric:
-                    while next_shape < len(shapes) and shapes[next_shape][0][1] <= start:
-                        next_shape += 1
-                    if next_shape < len(shapes) and shapes[next_shape][0][0] < end:
-                        continue
-                hits.append((rule_id, start, end))
+                hits.append((rule_id, start + offset, end + offset))
     return hits
 
 

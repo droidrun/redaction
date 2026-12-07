@@ -157,7 +157,7 @@ modes, also redacts, in prose and in JSON strings and keys:
 |---|---|---|
 | `email` | `person@example.com`, `A.B+tag@Example.CO.uk` | `react@18.2.0`, `icon@2x.png`, `user@localhost`, `pkg@1.2.3` |
 | `card` | `4111 1111 1111 1111` (13–19 digits, Luhn-valid), including `Order number: 4111111111111111` | Luhn-invalid numbers; `Invoice number: 4111111111111111` is excluded by the card rule |
-| `iban` | `DE89 3704 0044 0532 0130 00`, `DE89370400440532013000` (known country length and valid checksum) | Same shape with a bad checksum |
+| `iban` | `DE89 3704 0044 0532 0130 00`, `DE89370400440532013000` (known country length and valid checksum) | Same shape with a bad checksum is no `iban` (`phone` and `card` may still match inside it) |
 | `phone` | `+44 20 7946 0958`, `004915123456789`, `(415) 555-0123`, `030 12345678`, `0151 23456789` | `Request ID 1234567890`, `/devices/1234567890`, `2026-11-19 10:00:59`, `v0.3.0` |
 | `ip` | IPv4 (`192.0.2.123`), IPv6 (`2001:db8::1`, `fe80::1%en0`, `[fdab::cafe]:8080`); a port stays | `0.0.0.0:8080`, `version 1.2.3.4`, `android 14.0.0.1`, `999.1.1.1`, `std::vector` |
 | `otp` | `Your code: 4821`, `G-482913 is your Google verification code`, `Tu código de verificación es 482913`, `Code: AB12CD` | `error code 5000`, `exit code 1370`, `status code 404`, `see code: main.ts`, `port 8080` |

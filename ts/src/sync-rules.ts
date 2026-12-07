@@ -8,7 +8,7 @@
  * Every rule is linear-time or bounded per candidate. Only ranges leave this
  * module; it never logs or returns matched text.
  */
-import { prepareIban, type IbanShape } from './algorithms/iban.js';
+import { prepareIban } from './algorithms/iban.js';
 import { prepareMnemonic } from './algorithms/mnemonic.js';
 import { collectHits, prepareRules, type PreparedRule } from './algorithms/registry.js';
 import { dedupeRanges, type Hit } from './hits.js';
@@ -47,16 +47,13 @@ const RULE_LISTS: Record<RedactMode, PreparedRule[]> = { compat: COMPAT, strict:
 
 function collectPiiHits(text: string): Hit[] {
     const hits: Hit[] = [];
-    let shapes: IbanShape[] = [];
     const whole: Range[] = [[0, text.length]];
     let segments = whole;
     for (const rule of PII) {
         if ('scanIban' in rule) {
-            shapes = rule.scanIban(text);
             let start = 0;
             segments = [];
-            for (const { range, valid } of shapes) {
-                if (!valid) continue;
+            for (const range of rule.scanIban(text)) {
                 hits.push({ ruleId: rule.ruleId, range });
                 if (start < range[0]) segments.push([start, range[0]]);
                 start = Math.max(start, range[1]);
@@ -65,17 +62,9 @@ function collectPiiHits(text: string): Hit[] {
             continue;
         }
         const numeric = rule.ruleId === 'phone' || rule.ruleId === 'card';
-        let nextShape = 0;
         for (const [offset, limit] of numeric ? segments : whole) {
             for (const [start, end] of rule.scan(text.slice(offset, limit))) {
-                const range: Range = [offset + start, offset + end];
-                if (numeric) {
-                    // Both the scanner and the IBAN envelopes run in ascending start order.
-                    let shape = shapes[nextShape];
-                    while (shape !== undefined && shape.range[1] <= range[0]) shape = shapes[++nextShape];
-                    if (shape !== undefined && shape.range[0] < range[1]) continue;
-                }
-                hits.push({ ruleId: rule.ruleId, range });
+                hits.push({ ruleId: rule.ruleId, range: [offset + start, offset + end] });
             }
         }
     }

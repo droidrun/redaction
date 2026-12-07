@@ -318,23 +318,18 @@ func (e *engine) detect(t *text, opts detectOpts, full ...hit) []hit {
 	hits := append(full, collectHits(entries, t)...)
 	piiStart := len(hits)
 	if opts.pii {
-		var shapes []ibanShape
 		whole := []span{{0, t.length()}}
 		segments := whole
 		for _, entry := range e.pii {
 			if entry.iban != nil {
-				shapes = entry.iban.scan(t)
 				var cursor int
 				segments = nil
-				for _, shape := range shapes {
-					if !shape.valid {
-						continue
+				for _, found := range entry.iban.scan(t) {
+					if cursor < found.start {
+						segments = append(segments, span{cursor, found.start})
 					}
-					if cursor < shape.start {
-						segments = append(segments, span{cursor, shape.start})
-					}
-					hits = append(hits, hit{id: entry.id, start: shape.start, end: shape.end})
-					cursor = max(cursor, shape.end)
+					hits = append(hits, hit{id: entry.id, start: found.start, end: found.end})
+					cursor = max(cursor, found.end)
 				}
 				if cursor < t.length() {
 					segments = append(segments, span{cursor, t.length()})
@@ -346,7 +341,6 @@ func (e *engine) detect(t *text, opts detectOpts, full ...hit) []hit {
 			if numeric {
 				parts = segments
 			}
-			shape := 0
 			for _, part := range parts {
 				view := t
 				if part != whole[0] {
@@ -355,14 +349,6 @@ func (e *engine) detect(t *text, opts detectOpts, full ...hit) []hit {
 				for _, found := range entry.scanner.scan(view) {
 					found.start += part.start
 					found.end += part.start
-					if numeric {
-						for shape < len(shapes) && shapes[shape].end <= found.start {
-							shape++
-						}
-						if shape < len(shapes) && shapes[shape].start < found.end {
-							continue
-						}
-					}
 					hits = append(hits, hit{id: entry.id, start: found.start, end: found.end})
 				}
 			}

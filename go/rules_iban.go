@@ -7,11 +7,6 @@ type ibanRule struct {
 	lengths map[string]int
 }
 
-type ibanShape struct {
-	span
-	valid bool
-}
-
 func (e *engine) newIBAN(b *builder, raw json.RawMessage) (*ibanRule, error) {
 	var spec struct {
 		Pattern string `json:"pattern"`
@@ -22,13 +17,13 @@ func (e *engine) newIBAN(b *builder, raw json.RawMessage) (*ibanRule, error) {
 	return &ibanRule{lead: b.searcher(spec.Pattern), lengths: e.spec.algorithms.IBANLengths}, b.err
 }
 
-// scan returns all structural envelopes, even if the checksum fails (SPEC 4.24).
-func (r *ibanRule) scan(t *text) []ibanShape {
-	var shapes []ibanShape
+// scan returns the IBAN-shaped ranges that pass the checksum (SPEC 4.24).
+func (r *ibanRule) scan(t *text) []span {
+	var found []span
 	for from := 0; ; {
 		loc := r.lead.find(t, from)
 		if loc == nil {
-			return shapes
+			return found
 		}
 		start, end := loc[0], loc[1]
 		from = end
@@ -67,8 +62,9 @@ func (r *ibanRule) scan(t *text) []ibanShape {
 				continue
 			}
 		}
-		valid := validIBAN(t.units[start:end])
-		shapes = append(shapes, ibanShape{span{start, end}, valid})
+		if validIBAN(t.units[start:end]) {
+			found = append(found, span{start, end})
+		}
 	}
 }
 

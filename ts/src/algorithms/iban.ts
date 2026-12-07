@@ -2,16 +2,15 @@ import { compile, type Range } from '../portable.js';
 import { ALGORITHMS_SPEC, type Rule } from '../spec.js';
 
 type IbanRule = Rule & { pattern: string };
-export type IbanShape = { range: Range; valid: boolean };
 
 const ALNUM = /[A-Za-z0-9]/;
 const WORD = /[A-Za-z0-9_]/;
 
-export function prepareIban(rule: IbanRule): (text: string) => IbanShape[] {
+export function prepareIban(rule: IbanRule): (text: string) => Range[] {
     const lead = compile(rule.pattern, 'g');
     const lengths = ALGORITHMS_SPEC.ibanLengths;
     return (text) => {
-        const shaped: IbanShape[] = [];
+        const found: Range[] = [];
         lead.lastIndex = 0;
         for (let match = lead.exec(text); match !== null; match = lead.exec(text)) {
             const start = match.index;
@@ -41,9 +40,8 @@ export function prepareIban(rule: IbanRule): (text: string) => IbanShape[] {
                     ? (100 * remainder + digit - 55) % 97
                     : (10 * remainder + digit - 48) % 97;
             }
-            const valid = check >= 2 && check <= 98 && remainder === 1;
-            shaped.push({ range: [start, end], valid });
+            if (check >= 2 && check <= 98 && remainder === 1) found.push([start, end]);
         }
-        return shaped;
+        return found;
     };
 }
