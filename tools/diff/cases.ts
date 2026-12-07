@@ -10,7 +10,6 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { CONTEXTS, jsonValue, marker, NEUTRAL_KEYS, SECRET_KEYS, WORDS } from '../corpus/families.ts';
 import { generateCorpus } from '../corpus/generate.ts';
-import { vectorInputs } from '../corpus/record.ts';
 import { mulberry32, pick, type Rng } from '../corpus/rng.ts';
 import { FORMAT_SAMPLES, SCANNER_SAMPLES } from '../corpus/samples.ts';
 import { caseInput, type CaseOpts } from '../corpus/types.ts';
@@ -28,6 +27,17 @@ const MAX_UNITS = 300_000;
 const MIX_CASES = 3000;
 const MIX_SEED = 0xd1ff3;
 const ATTACK_SIZES = [2_000, 20_000];
+
+/** The full tier in compat mode has no length, depth or node limit (SPEC 9.4): a language may refuse the
+ *  options and TypeScript ignores them, so they are left out of those requests. The other options stay. */
+const LIMIT_OPTIONS = ['maxChars', 'maxDepth', 'maxNodes'] as const;
+
+export function optsFor(opts: RequestOpts, tier: Tier, mode: Mode): RequestOpts {
+    if (tier !== 'full' || mode !== 'compat') return opts;
+    const kept = { ...opts };
+    for (const name of LIMIT_OPTIONS) delete kept[name];
+    return kept;
+}
 
 export type DiffCase = {
     id: string;
@@ -56,8 +66,8 @@ function tooLong(input: unknown): boolean {
 }
 
 function corpusCases(): DiffCase[] {
-    const inputs = vectorInputs(join(SPEC, 'vectors'));
-    return generateCorpus(inputs).flatMap((item) => {
+    const plain = loadVectors(join(SPEC, 'vectors')).filter((vector) => vector.plain);
+    return generateCorpus(plain.map((vector) => vector.input)).flatMap((item) => {
         const input = caseInput(item);
         if (tooLong(input)) return [];
         return [
@@ -66,42 +76,22 @@ function corpusCases(): DiffCase[] {
     });
 }
 
-type VectorCase = { name: string; input?: unknown; inputGen?: { parts: Array<[string, number]> } } & {
-    mode?: Mode;
-    opts?: RequestOpts;
-};
-
 /** The vector cases that set a mode, limits or a generated input (the plain ones are corpus cases). */
 function vectorCases(): DiffCase[] {
-    const cases: DiffCase[] = [];
-    for (const name of readdirSync(join(SPEC, 'vectors'))
-        .filter((file) => file.endsWith('.json'))
-        .sort()) {
-        const parsed = JSON.parse(readFileSync(join(SPEC, 'vectors', name), 'utf8')) as {
-            cases: VectorCase[];
-        };
-        parsed.cases.forEach((item, index) => {
-            const special = item.mode !== undefined || item.opts !== undefined || item.inputGen !== undefined;
-            if (!special) return;
-            const input = item.inputGen === undefined ? item.input : expand(item.inputGen.parts);
-            if (tooLong(input)) return;
-            const modes: Mode[] = [item.mode ?? 'compat'];
-            const id = `${name.replace(/\.json$/, '')}-${index}`;
-            cases.push({
-                id,
+    const special = loadVectors(join(SPEC, 'vectors')).filter((vector) => !vector.plain);
+    return special.flatMap((vector) => {
+        if (tooLong(vector.input)) return [];
+        return [
+            {
+                id: `${vector.file}-${vector.index}`,
                 family: 'vector-mode',
-                kind: kindOf(input),
-                input,
-                opts: item.opts ?? {},
-                modes,
-            });
-        });
-    }
-    return cases;
-}
-
-function expand(parts: Array<[string, number]>): string {
-    return parts.map(([unit, times]) => unit.repeat(times)).join('');
+                kind: kindOf(vector.input),
+                input: vector.input,
+                opts: vector.opts,
+                modes: [vector.mode],
+            },
+        ];
+    });
 }
 
 /** Names of the case directories (`ng.*` positive, `ok.*` negative) holding an upstream fixture input. */
@@ -230,22 +220,17 @@ function mixCases(): DiffCase[] {
     return cases;
 }
 
-/** Every vector of spec/vectors as `vector:FILE:CASE`, in its own mode and options. */
+/** Every vector of spec/vectors as `vector:FILE:CASE`, in its own mode and options, whatever its size. */
 export function vectorFileCases(): DiffCase[] {
-    return loadVectors(join(SPEC, 'vectors')).flatMap((vector) => {
-        if (tooLong(vector.input)) return [];
-        return [
-            {
-                id: `vector:${vector.file}:${vector.name}`,
-                family: 'vector-file',
-                kind: kindOf(vector.input),
-                input: vector.input,
-                opts: vector.opts,
-                modes: [vector.mode],
-                mustStay: vector.mustStay,
-            },
-        ];
-    });
+    return loadVectors(join(SPEC, 'vectors')).map((vector) => ({
+        id: `vector:${vector.file}:${vector.name}`,
+        family: 'vector-file',
+        kind: kindOf(vector.input),
+        input: vector.input,
+        opts: vector.opts,
+        modes: [vector.mode],
+        mustStay: vector.mustStay,
+    }));
 }
 
 /** The vectors in their wrappers: the wrapper chooses text or JSON, the vector chooses mode and options. */

@@ -56,12 +56,14 @@ const REDACTED_TAIL = 'password=[REDACTED:generic-keyword] tail';
 
 const vector = (over: Partial<VectorEntry>): VectorEntry => ({
     file: 'keywords',
+    index: 0,
     name: 'pw',
     input: 'password=hunter2xyz tail',
     mode: 'compat',
     opts: {},
     expected: { standard: REDACTED_TAIL, full: REDACTED_TAIL },
     mustStay: false,
+    plain: true,
     ...over,
 });
 

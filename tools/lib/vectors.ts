@@ -30,6 +30,8 @@ export type VectorOpts = NonNullable<RawCase['opts']>;
 
 export type VectorEntry = {
     file: string;
+    /** The position in the file's `cases`. */
+    index: number;
     name: string;
     input: unknown;
     mode: 'compat' | 'strict';
@@ -37,7 +39,13 @@ export type VectorEntry = {
     /** The expected output per tier: standard is the sync entry point, full the async one. */
     expected: Record<Tier, unknown>;
     mustStay: boolean;
+    /** The case sets no mode, no options and no generated input: its input is an ordinary corpus input. */
+    plain: boolean;
 };
+
+function isPlain(raw: RawCase): boolean {
+    return raw.mode === undefined && raw.opts === undefined && raw.inputGen === undefined;
+}
 
 function expectedFor(raw: RawCase, tier: Tier): unknown {
     if (Object.hasOwn(raw, 'expected')) return raw.expected;
@@ -53,14 +61,16 @@ export function loadVectors(dir = VECTORS_DIR): VectorEntry[] {
     return files.flatMap((name) => {
         const file = name.replace(/\.json$/, '');
         const parsed = JSON.parse(readFileSync(join(dir, name), 'utf8')) as { cases: RawCase[] };
-        return parsed.cases.map((raw) => ({
+        return parsed.cases.map((raw, index) => ({
             file,
+            index,
             name: raw.name,
             input: raw.inputGen === undefined ? raw.input : expandGen(raw.inputGen),
             mode: raw.mode ?? 'compat',
             opts: raw.opts ?? {},
             expected: { standard: expectedFor(raw, 'standard'), full: expectedFor(raw, 'full') },
             mustStay: file === MUST_STAY_FILE,
+            plain: isPlain(raw),
         }));
     });
 }
