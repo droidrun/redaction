@@ -37,12 +37,14 @@ described in [`SECURITY.md`](SECURITY.md).
   soon as that language gets it. CI runs it as the `differential` job.
 - `tools/release-diff.ts` is the release gate: the TypeScript build of the last `v*` tag and the working tree
   answer the same cases (every vector, the differential cases, the context matrix, the JSON property) in compat,
-  strict and strict + `pii`. The run fails on a leak (something the last release hid is visible now), on a
-  change to a must-stay input (`spec/vectors/false-positives.json`), on a compat output change that
-  `spec/changes/unreleased.json` does not approve, on a context-matrix or JSON-property failure that
-  `spec/gaps.json` does not list, and on a gap that no longer fails. The context matrix
+  strict and strict + `pii`. The run fails on a leak (something the last release hid is visible now, also
+  as text inside a placeholder), on a change to a must-stay input (`spec/vectors/false-positives.json`), on a
+  compat output change (with or without `pii`) that `spec/changes/unreleased.json` does not approve, on a
+  context-matrix or JSON-property failure that `spec/gaps.json` does not list (an entry names the case ids,
+  the modes and the kinds of failure it covers), and on a gap that no longer fails. The context matrix
   (`tools/lib/contexts.ts`) puts every text vector into 12 wrappers (quotes, JSON string, escaped JSON, array
-  item, JSON value, `key=`, `key:`, YAML, CRLF, code fence). The JSON property (`tools/lib/json-property.ts`)
+  item, JSON value, `key=`, `key:`, YAML, CRLF, code fence); vectors longer than 20,000 units run unwrapped
+  only. The JSON property (`tools/lib/json-property.ts`)
   redacts 2,000+ seeded JSON documents as text: the output must be valid JSON, never `[REDACTED:error]`, and
   hold no planted secret. CI runs it as the `release-diff` job.
 
@@ -79,8 +81,9 @@ Branch from `main`. CI must be green before review.
   All three implementations must keep producing byte-identical output (`tools/diff`).
 - **The release gate is green** (`bun tools/release-diff.ts`). A behaviour change it reports is listed in
   `spec/changes/unreleased.json` (`class`, `mode`, `case`, and a one-sentence `reason` that goes into the
-  CHANGELOG). A compat-mode change needs it; so does any leak, must-stay or unaligned finding. An entry that
-  matches nothing fails the run.
+  CHANGELOG). A compat-mode change needs it, with or without `pii`; so does any leak, must-stay or unaligned
+  finding. An entry that matches nothing fails the run. The file names the release its entries were approved
+  against (`baseline`) and the gate ignores them once the last release is newer.
 - **Closing a gap deletes its entry** in `spec/gaps.json`. The gate fails when an entry no longer fails. A new
   miss that you decide to keep is a new entry tied to a bullet of SPEC section 15 "Known detection gaps".
 - **The release bump is its own pull request** (see [`RELEASING.md`](RELEASING.md)).

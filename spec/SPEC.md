@@ -1236,7 +1236,8 @@ The release gate (`tools/release-diff.ts`) runs every vector, the must-stay corp
 matrix (`tools/lib/contexts.ts`, each text vector inside 12 wrappers) and the JSON property (`tools/lib/json-property.ts`)
 through the last release and the working tree. Output changes of the working tree that are intended are listed in
 `changes/unreleased.json`, known misses of the matrix and the property in `gaps.json` (each tied to a bullet of section
-15, schemas in `schema/`). The matrix cases also run through the differential job in every language.
+15, schemas in `schema/`). The matrix cases also run through the differential job in every language. Vectors
+longer than 20,000 units run unwrapped only.
 
 ## 15. Known portability risks
 
