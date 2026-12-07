@@ -1,10 +1,11 @@
 # Changelog
 
-## 0.5.0 (unreleased)
+## Unreleased
 
 ### Breaking
 
-- Text redaction preserves surrounding JSON when a secret is a bare scalar: `{"password":123456}` becomes `{"password":"[REDACTED:generic-keyword]"}`. An unsafe range crossing JSON structure still fails closed.
+- Text that is valid JSON as a whole stays valid JSON after redaction. The placeholder of a scalar is quoted when the top-level value is an object or array: `{"password":123456}` becomes `{"password":"[REDACTED:generic-keyword]"}`. A hit at the `{` or `[` of a value replaces that whole value (`{"auth":{"type":"bearer"},"ok":1}` becomes `{"auth":"[REDACTED:generic-keyword]","ok":1}`), a hit in part of a number replaces the whole number, and a hit that ends inside an escape covers the escape. `[REDACTED:error]` remains only when one hit spans two values.
+- A bare number as text, and a card number in a string leaf of the JSON walker, gets the plain placeholder without quotes: `4111111111111111` becomes `[REDACTED:card]`.
 - Mnemonic detection now runs in default TypeScript `compat` mode without `pii`. Before: `mnemonic: my wallet backup` stayed visible. After: `mnemonic: [REDACTED:mnemonic]`.
 
 ### Detection changes
@@ -14,7 +15,8 @@
 - Opt-in `phone` covers `00`-prefixed international numbers and German national formats. `ip` covers IPv6 zone IDs such as `fe80::1%en0` and now leaves the IPv4 wildcard bind address `0.0.0.0` visible.
 - Opt-in `otp` recognizes codes before or after their context, including multilingual labels, and excludes date-shaped values. The bare-code rule leaves `Invoice code: 482913`, `Order code: 482913`, and `HTTP error: Code: 482913` visible. The addressed-code rule still masks `HTTP error: Your code: 482913`.
 - Bare alphanumeric `Code:` requires at least two uppercase ASCII letters and two digits. Error and exception labels suppress it. Letters followed only by digits, such as `ERR43` and `ARM32`, stay visible.
-- Localized password keys use NFC and case mapping. The standard-tier `mnemonic` rule covers keyed BIP39 lists, including inline arrays, and bare BIP39 runs or checksum-valid windows. Phrase labels also accept joined, snake-case and kebab-case forms.
+  Letters followed only by digits also stay visible after every `code:` label, not only a bare `Code:`: `verification code: XY123456` and `Your code: AB1234` are not masked.
+- Localized password keys use NFC and case mapping. The standard-tier `mnemonic` rule covers keyed BIP39 lists, including inline arrays, and bare BIP39 runs or checksum-valid windows. Phrase labels also accept joined, snake-case and kebab-case forms. In valid JSON a label scans only the value that holds it, so `[{"mnemonic":"pipe"},"address"]` keeps `"address"`.
 - The BIP39 wordlist is noted in `THIRD_PARTY_NOTICES.md`. Limits are documented in the README and SPEC §15.
 
 ## 0.4.1 (2026-11-26)
