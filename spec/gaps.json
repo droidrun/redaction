@@ -5,28 +5,28 @@
       "check": "json-property",
       "match": "json-property:*:token:*",
       "section15": "NEW",
-      "note": "Compat text and bare key words: `{\"token\": ...}` as text is not found in compat for every value shape (strict finds it)."
+      "note": "Compat text and bare key words: `{\"token\": ...}` as text is found in compat only for some values (strict finds it)."
     },
     {
       "id": "compat-text-key-auth",
       "check": "json-property",
       "match": "json-property:*:auth:*",
       "section15": "NEW",
-      "note": "Compat text and bare key words: `{\"auth\": ...}` as text is not found in compat for every value shape (strict finds it)."
+      "note": "Compat text and bare key words: `{\"auth\": ...}` as text is found in compat only for some values (strict finds it)."
     },
     {
       "id": "compat-text-key-pin",
       "check": "json-property",
       "match": "json-property:*:pin:*",
       "section15": "NEW",
-      "note": "Compat text and bare key words: `{\"pin\": ...}` as text is not found in compat for every value shape (strict finds it)."
+      "note": "Compat text and bare key words: `{\"pin\": ...}` as text is found in compat only for some values (strict finds it)."
     },
     {
       "id": "compat-text-key-credentials",
       "check": "json-property",
       "match": "json-property:*:credentials:*",
       "section15": "NEW",
-      "note": "Compat text and bare key words: `{\"credentials\": ...}` as text is not found in compat for every value shape (strict finds it)."
+      "note": "Compat text and bare key words: `{\"credentials\": ...}` as text is found in compat only for some values (strict finds it)."
     },
     {
       "id": "mnemonic-key",
@@ -68,28 +68,28 @@
       "check": "json-property",
       "match": "json-property:keyword-tail:*",
       "section15": "NEW",
-      "note": "Values that run to the end of the line in JSON text: a string value that ends with a label such as `Token :` takes the closing quote and the members after it."
+      "note": "Values that run to the end of the line in JSON text: a string value that ends with a label such as `Token :` reads what follows the closing quote as its value."
     },
     {
       "id": "line-end-vector-auth-headers",
       "check": "json-property",
       "match": "json-property:vector-string:auth-headers:*",
       "section15": "NEW",
-      "note": "Values that run to the end of the line in JSON text (vectors of auth-headers.json as a string value): a header value at the end of a string value takes the closing quote and the rest of the document; a quoted Bearer credential with escaped quotes stays visible."
+      "note": "Values that run to the end of the line in JSON text (vectors of auth-headers.json as a string value): a header value at the end of a string value reads what follows the closing quote as its value; a quoted Bearer credential with escaped quotes stays visible."
     },
     {
       "id": "line-end-vector-full",
       "check": "json-property",
       "match": "json-property:vector-string:full:*",
       "section15": "NEW",
-      "note": "Values that run to the end of the line in JSON text (vectors of full.json as a string value): a connection string, a URL with userinfo or an `aws_account_id` pair at the end of a string value takes the closing quote or stays visible behind escaped quotes."
+      "note": "Values that run to the end of the line in JSON text (vectors of full.json as a string value): a connection string, a URL with userinfo or an `aws_account_id` pair at the end of a string value reads what follows the closing quote as its value or stays visible behind escaped quotes."
     },
     {
       "id": "line-end-vector-key-formats",
       "check": "json-property",
       "match": "json-property:vector-string:key-formats:*",
       "section15": "NEW",
-      "note": "Values that run to the end of the line in JSON text (vectors of key-formats.json as a string value): a URL with userinfo at the end of a string value takes the closing quote."
+      "note": "Values that run to the end of the line in JSON text (vectors of key-formats.json as a string value): a URL with userinfo at the end of a string value reads what follows the closing quote as its value."
     },
     {
       "id": "line-end-vector-keywords",

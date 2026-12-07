@@ -1296,19 +1296,19 @@ that expects the miss, so closing one later changes no existing vector.
   list of 4.21 is not exhaustive (`ios: 10.0.0.1` with a colon is kept, `release 1.2.3.4` is not).
 - **Template values**: `password="{hunter2}"` is redacted up to the closing brace (`{hunter2`), as in 0.3.0: the unquoted
   pair rule stops at a brace, and the quoted `{hunter2}` alone would be a stand-in (5.5).
-- **Compat text and bare key words**: compat reads as text labels only the secret words of 0.2.0 (`password`, `secret`,
-  `api key`, `access token`, `auth token`). `{"token": "abc..."}`, `{"auth": "abc..."}` and `{"pin": "abc..."}` as text are
-  found in `strict` only, and `{"credentials": ...}` in compat only for a string value. Redact parsed JSON for
-  structured data.
+- **Compat text and bare key words**: compat reads `password` and `secret` (also `api key`, `access token`, `auth token`)
+  as text labels for any value. `token` and `credentials` are found only when the value holds a digit
+  (`{"token": "abc12345xyz"}` yes, `{"token": "wIeJpmVfbW"}` no), `auth` and `pin` never; `strict` finds all of them.
+  Redact parsed JSON for structured data.
 - **Seed phrases under a mnemonic key**: `mnemonic` is a key word in no mode, so the value of `{"mnemonic": "..."}` as text
   stays visible.
 - **Numbers under a secret key in text**: a number is replaced by a bare placeholder, so `{"password":123456789}` becomes
   `{"password":[REDACTED:generic-keyword]}`, which is not valid JSON.
-- **Values that run to the end of the line in JSON text**: a rule whose value ends at whitespace or the end of the line
-  takes the closing quote and the members after it when the text is a JSON document: `{"a":"x Token :","b":1}` gives
-  `{"a":"x Token :"[REDACTED:generic-keyword]` in `strict`. A header at the end of a string value, a URL with userinfo, a
-  connection string and an unterminated quote (which fails closed on purpose, 4.18) do the same; the output is no longer
-  valid JSON.
+- **Values that run to the end of the line in JSON text**: a label at the end of a string value (`Token :`) makes the
+  rule read what follows the closing quote as its value, so the placeholder lands between the members:
+  `{"a":"x Token :","b":1}` gives `{"a":"x Token :"[REDACTED:generic-keyword]"b":1}` in `strict`. A header at the end of a
+  string value, a URL with userinfo, a connection string and an unterminated quote (which fails closed on purpose, 4.18)
+  do the same; the output is no longer valid JSON.
 - **Quoting added by the surrounding text**: in a JSON string, an array item, a YAML list or a quoted argument the quotes of
   a vector become escapes (`\"`) or sit inside other quotes. The pair, header and `aws_account_id` rules then read the
   backslash as part of the value or do not see the quote: `{\"sessionid\":\"hunter2\"}` stays visible, and some kept
