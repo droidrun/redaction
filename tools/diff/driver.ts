@@ -13,7 +13,7 @@ import type { Readable, Writable } from 'node:stream';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { allCases, type DiffCase } from './cases.ts';
+import { allCases, optsFor, type DiffCase } from './cases.ts';
 import { MIN_CASES } from './expected.ts';
 import {
     canonicalJson,
@@ -114,13 +114,6 @@ function parse(line: string | undefined): Parsed | undefined {
         counts: countKey(tail.hits),
         crash: tail.crash ?? null,
     };
-}
-
-/** The full tier in compat mode has no length, depth or node limit (SPEC 9.4): a language may refuse the options
- *  and TypeScript ignores them, so the driver leaves them out of those requests. `skipKeys` stays. */
-function optsFor(opts: RequestOpts, tier: Tier, mode: Mode): RequestOpts {
-    if (tier !== 'full' || mode !== 'compat') return opts;
-    return opts.skipKeys === undefined ? {} : { skipKeys: opts.skipKeys };
 }
 
 function requestsFor(cases: DiffCase[], tier: Tier, mode: Mode): Request[] {

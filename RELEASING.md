@@ -4,8 +4,11 @@ One version number for all three packages: `ts/package.json` (npm), `python/pypr
 entry in `python/uv.lock`) and the `Version` constant of `go/version.go`. CI checks on every pull request
 that they are equal (`tools/release-version --check`).
 
-1. **Bump PR.** On a branch from `main`: `tools/release-version X.Y.Z`, commit (`chore(redaction): release
-   X.Y.Z`), open a PR, get it reviewed and merged into `main`. Nothing else changes in that PR.
+1. **Bump PR.** On a branch from `main`: `tools/release-version X.Y.Z`, move the `reason` of every entry of
+   `spec/changes/unreleased.json` into the CHANGELOG entry of X.Y.Z (compat-mode changes under "Breaking"),
+   leave the entries and the file's `baseline` as they are, commit (`chore(redaction): release X.Y.Z`), open a
+   PR, get it reviewed and merged into `main`. Nothing else changes in that PR. Until the tag exists the release
+   gate still compares with the previous release, and the entries still approve against it.
 2. **Tag.** Push the tag `vX.Y.Z` on the merge commit (`git tag vX.Y.Z <sha> && git push origin vX.Y.Z`). Only
    the owner pushes release tags.
 3. **The workflow** (`publish.yml`, trigger: tag `v*`) has three jobs, each with only the permission it needs.
@@ -23,3 +26,6 @@ that they are equal (`tools/release-version --check`).
    (`git = "https://github.com/droidrun/redaction.git"`, `rev = "<40-character SHA>"`, `subdirectory = "python"`, see
    [`python/README.md`](python/README.md)).
 5. **Go** consumers use `github.com/droidrun/redaction/go@vX.Y.Z`, resolved by the public Go proxy.
+6. **Release gate.** The first pull request after the tag empties `entries` in `spec/changes/unreleased.json` and
+   sets its `baseline` to `vX.Y.Z`. Until then the gate prints "approvals are for vA, baseline is vB: empty
+   spec/changes/unreleased.json" and applies no approval; it does not fail.

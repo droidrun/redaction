@@ -1,0 +1,76 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "known detection gaps",
+  "description": "Every miss of the context matrix and the JSON property that is known today. `match` is a case id in which `*` matches any run of characters (`matrix:keywords:*:json-escaped:*`). An entry covers a failure only when the case id matches `match`, the run is in one of `modes` (`pii` is any run with the pii option, `compat` and `strict` the others) and the failure is of one of `kinds`. The run fails when a failure matches no entry and when an entry matches no failure (delete a closed gap). `section15` is the exact bullet title of SPEC section 15 \"Known detection gaps\", or NEW for a gap whose bullet this change adds there.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "gaps"
+  ],
+  "properties": {
+    "gaps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "check",
+          "match",
+          "modes",
+          "kinds",
+          "section15",
+          "note"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]*$"
+          },
+          "check": {
+            "enum": [
+              "matrix",
+              "json-property"
+            ]
+          },
+          "match": {
+            "type": "string",
+            "minLength": 1
+          },
+          "modes": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "compat",
+                "strict",
+                "pii"
+              ]
+            }
+          },
+          "kinds": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "secret-visible",
+                "invalid-json",
+                "changed-must-stay"
+              ]
+            }
+          },
+          "section15": {
+            "type": "string",
+            "minLength": 1
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}
