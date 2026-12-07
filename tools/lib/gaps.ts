@@ -3,19 +3,36 @@
  * SPEC section 15 "Known detection gaps". The check runs both ways: a failure that no entry covers fails the
  * run, and an entry that no failure matches any more fails it too (the gap is closed: delete the entry).
  */
+import type { Mode } from '../diff/protocol.ts';
+import { isGappable, type FailureKind, type GapKind } from './checks.ts';
 import { matchesCase } from './release-diff.ts';
 
 export type GapCheck = 'matrix' | 'json-property';
-export type Gap = { id: string; check: GapCheck; match: string; section15: string; note: string };
+/** `pii` stands for the runs with the `pii` option, of either mode; `compat` and `strict` for the others. */
+export type GapMode = Mode | 'pii';
+export type Gap = {
+    id: string;
+    check: GapCheck;
+    match: string;
+    modes: GapMode[];
+    kinds: GapKind[];
+    section15: string;
+    note: string;
+};
 /** One failed absolute check of the candidate: the case, the tier and mode it ran in, and why. */
 export type Failure = {
     id: string;
     check: GapCheck;
     tier: string;
-    mode: string;
+    mode: Mode;
+    pii: boolean;
+    kind: FailureKind;
     reason: string;
-    gappable: boolean;
 };
+
+export function gapModeOf(failure: Pick<Failure, 'mode' | 'pii'>): GapMode {
+    return failure.pii ? 'pii' : failure.mode;
+}
 
 /** The `section15` value of a gap whose bullet this change adds to the spec. */
 export const NEW_GAP = 'NEW';
@@ -35,8 +52,12 @@ export type GapJudgement = {
     closed: Gap[];
 };
 
+/** An entry covers a failure of its check whose id, mode and kind it names. The error placeholder of the
+ *  fail-closed path is covered by no entry. */
 function covers(gap: Gap, failure: Failure): boolean {
-    return failure.gappable && gap.check === failure.check && matchesCase(gap.match, failure.id);
+    if (!isGappable(failure) || gap.check !== failure.check) return false;
+    const named = gap.modes.includes(gapModeOf(failure)) && gap.kinds.includes(failure.kind);
+    return named && matchesCase(gap.match, failure.id);
 }
 
 /** A failure belongs to every entry that matches it; it is unknown when none does. */

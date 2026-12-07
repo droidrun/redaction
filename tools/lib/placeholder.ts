@@ -48,3 +48,11 @@ export function ruleOf(placeholder: string): string {
     const rule = inner.slice(1).split(':')[0] as string;
     return rule.replace(NUMBERED, '');
 }
+
+/** The suffix of a placeholder (`[REDACTED:rule:x]` gives `x`): text that the grammar leaves free, `''` when
+ *  there is none. */
+export function suffixOf(placeholder: string): string {
+    const inner = placeholder.slice('[REDACTED'.length, -1);
+    const colon = inner.indexOf(':', 1);
+    return colon === -1 ? '' : inner.slice(colon + 1);
+}

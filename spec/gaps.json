@@ -4,6 +4,12 @@
       "id": "compat-text-key-token",
       "check": "json-property",
       "match": "json-property:*:token:*",
+      "modes": [
+        "compat"
+      ],
+      "kinds": [
+        "secret-visible"
+      ],
       "section15": "NEW",
       "note": "Compat text and bare key words: `{\"token\": ...}` as text is found in compat only for some values (strict finds it)."
     },
@@ -11,6 +17,12 @@
       "id": "compat-text-key-auth",
       "check": "json-property",
       "match": "json-property:*:auth:*",
+      "modes": [
+        "compat"
+      ],
+      "kinds": [
+        "secret-visible"
+      ],
       "section15": "NEW",
       "note": "Compat text and bare key words: `{\"auth\": ...}` as text is found in compat only for some values (strict finds it)."
     },
@@ -18,6 +30,12 @@
       "id": "compat-text-key-pin",
       "check": "json-property",
       "match": "json-property:*:pin:*",
+      "modes": [
+        "compat"
+      ],
+      "kinds": [
+        "secret-visible"
+      ],
       "section15": "NEW",
       "note": "Compat text and bare key words: `{\"pin\": ...}` as text is found in compat only for some values (strict finds it)."
     },
@@ -25,6 +43,12 @@
       "id": "compat-text-key-credentials",
       "check": "json-property",
       "match": "json-property:*:credentials:*",
+      "modes": [
+        "compat"
+      ],
+      "kinds": [
+        "secret-visible"
+      ],
       "section15": "NEW",
       "note": "Compat text and bare key words: `{\"credentials\": ...}` as text is found in compat only for some values (strict finds it)."
     },
@@ -32,6 +56,14 @@
       "id": "mnemonic-key",
       "check": "json-property",
       "match": "json-property:*:mnemonic:*",
+      "modes": [
+        "compat",
+        "strict",
+        "pii"
+      ],
+      "kinds": [
+        "secret-visible"
+      ],
       "section15": "NEW",
       "note": "Seed phrases under a mnemonic key: `mnemonic` is a key word in no mode, so the value of `{\"mnemonic\": ...}` as text stays visible."
     },
@@ -39,6 +71,15 @@
       "id": "number-numeric-secret",
       "check": "json-property",
       "match": "json-property:numeric-secret:*",
+      "modes": [
+        "compat",
+        "strict",
+        "pii"
+      ],
+      "kinds": [
+        "secret-visible",
+        "invalid-json"
+      ],
       "section15": "NEW",
       "note": "Numbers under a secret key in text: a number is replaced by a bare placeholder, so `{\"password\":123456789}` is no longer valid JSON."
     },
@@ -46,6 +87,15 @@
       "id": "number-long",
       "check": "json-property",
       "match": "json-property:long-number:*",
+      "modes": [
+        "compat",
+        "strict",
+        "pii"
+      ],
+      "kinds": [
+        "secret-visible",
+        "invalid-json"
+      ],
       "section15": "NEW",
       "note": "Numbers under a secret key in text: the same for numbers of 18 digits and more."
     },
@@ -53,6 +103,15 @@
       "id": "structured-container",
       "check": "json-property",
       "match": "json-property:container-value:*",
+      "modes": [
+        "compat",
+        "strict",
+        "pii"
+      ],
+      "kinds": [
+        "secret-visible",
+        "invalid-json"
+      ],
       "section15": "Structured or multiword values in text",
       "note": "An object or array under a secret key in text is replaced in part: the output is invalid JSON or a member stays visible."
     },
@@ -60,6 +119,15 @@
       "id": "structured-list",
       "check": "json-property",
       "match": "json-property:secret-list:*",
+      "modes": [
+        "compat",
+        "strict",
+        "pii"
+      ],
+      "kinds": [
+        "secret-visible",
+        "invalid-json"
+      ],
       "section15": "Structured or multiword values in text",
       "note": "A list of strings under a secret key in text is replaced in part: the output is invalid JSON or an item stays visible."
     },
@@ -67,6 +135,14 @@
       "id": "line-end-label",
       "check": "json-property",
       "match": "json-property:keyword-tail:*",
+      "modes": [
+        "compat",
+        "strict",
+        "pii"
+      ],
+      "kinds": [
+        "invalid-json"
+      ],
       "section15": "NEW",
       "note": "Values that run to the end of the line in JSON text: a string value that ends with a label such as `Token :` reads what follows the closing quote as its value."
     },
@@ -74,6 +150,14 @@
       "id": "line-end-vector-auth-headers",
       "check": "json-property",
       "match": "json-property:vector-string:auth-headers:*",
+      "modes": [
+        "strict",
+        "pii"
+      ],
+      "kinds": [
+        "secret-visible",
+        "invalid-json"
+      ],
       "section15": "NEW",
       "note": "Values that run to the end of the line in JSON text (vectors of auth-headers.json as a string value): a header value at the end of a string value reads what follows the closing quote as its value; a quoted Bearer credential with escaped quotes stays visible."
     },
@@ -81,6 +165,13 @@
       "id": "line-end-vector-full",
       "check": "json-property",
       "match": "json-property:vector-string:full:*",
+      "modes": [
+        "compat"
+      ],
+      "kinds": [
+        "secret-visible",
+        "invalid-json"
+      ],
       "section15": "NEW",
       "note": "Values that run to the end of the line in JSON text (vectors of full.json as a string value): a connection string, a URL with userinfo or an `aws_account_id` pair at the end of a string value reads what follows the closing quote as its value or stays visible behind escaped quotes."
     },
@@ -88,6 +179,12 @@
       "id": "line-end-vector-key-formats",
       "check": "json-property",
       "match": "json-property:vector-string:key-formats:*",
+      "modes": [
+        "compat"
+      ],
+      "kinds": [
+        "invalid-json"
+      ],
       "section15": "NEW",
       "note": "Values that run to the end of the line in JSON text (vectors of key-formats.json as a string value): a URL with userinfo at the end of a string value reads what follows the closing quote as its value."
     },
@@ -95,6 +192,15 @@
       "id": "line-end-vector-keywords",
       "check": "json-property",
       "match": "json-property:vector-string:keywords:*",
+      "modes": [
+        "compat",
+        "strict",
+        "pii"
+      ],
+      "kinds": [
+        "secret-visible",
+        "invalid-json"
+      ],
       "section15": "NEW",
       "note": "Values that run to the end of the line in JSON text (vectors of keywords.json as a string value): an unterminated quote fails closed to the end of the text, and a pair inside escaped quotes stays visible."
     },
@@ -102,6 +208,12 @@
       "id": "matrix-bearer-feedback-bearer-abc-def-tail",
       "check": "matrix",
       "match": "matrix:auth-headers:feedback: Bearer \"abc;def tail\":*",
+      "modes": [
+        "pii"
+      ],
+      "kinds": [
+        "secret-visible"
+      ],
       "section15": "Bearer credentials",
       "note": "A quoted Bearer credential stays visible when the wrapper escapes its quotes (JSON string, array item, quoted argument)."
     },
@@ -109,6 +221,12 @@
       "id": "matrix-bearer-review-a-punctuated-bearer-header-still-",
       "check": "matrix",
       "match": "matrix:auth-headers:review: a punctuated Bearer header still uses credential-level redaction:*",
+      "modes": [
+        "pii"
+      ],
+      "kinds": [
+        "secret-visible"
+      ],
       "section15": "Bearer credentials",
       "note": "A quoted Bearer credential stays visible when the wrapper escapes its quotes (JSON string, array item, quoted argument)."
     },
@@ -116,6 +234,12 @@
       "id": "matrix-bearer-review-punctuation-does-not-hide-the-nex",
       "check": "matrix",
       "match": "matrix:auth-headers:review: punctuation does not hide the next quoted Bearer credential:*",
+      "modes": [
+        "pii"
+      ],
+      "kinds": [
+        "secret-visible"
+      ],
       "section15": "Bearer credentials",
       "note": "A quoted Bearer credential stays visible when the wrapper escapes its quotes (JSON string, array item, quoted argument)."
     },
@@ -123,6 +247,12 @@
       "id": "matrix-bearer-strict-bearer-credential-in-quotes",
       "check": "matrix",
       "match": "matrix:auth-headers:strict: bearer credential in quotes:*",
+      "modes": [
+        "strict"
+      ],
+      "kinds": [
+        "secret-visible"
+      ],
       "section15": "Bearer credentials",
       "note": "A quoted Bearer credential stays visible when the wrapper escapes its quotes (JSON string, array item, quoted argument)."
     },
@@ -130,6 +260,12 @@
       "id": "matrix-quoting-auth-headers-review-a-placeholder-argument-exempts-th",
       "check": "matrix",
       "match": "matrix:auth-headers:review: a placeholder argument exempts the Basic header:*",
+      "modes": [
+        "pii"
+      ],
+      "kinds": [
+        "changed-must-stay"
+      ],
       "section15": "NEW",
       "note": "Quoting added by the surrounding text: a kept stand-in after a Basic header is redacted when the wrapper quotes the line."
     },
@@ -137,6 +273,12 @@
       "id": "matrix-quoting-false-positives-lone-high-surrogate-inside-angle-stand-i",
       "check": "matrix",
       "match": "matrix:false-positives:lone high surrogate inside angle stand-in:*",
+      "modes": [
+        "compat"
+      ],
+      "kinds": [
+        "changed-must-stay"
+      ],
       "section15": "NEW",
       "note": "Quoting added by the surrounding text: a kept stand-in with a lone surrogate is redacted inside a JSON string of a JSON string."
     },
@@ -144,6 +286,12 @@
       "id": "matrix-quoting-full-aws-account-id",
       "check": "matrix",
       "match": "matrix:full:aws account id:*",
+      "modes": [
+        "compat"
+      ],
+      "kinds": [
+        "secret-visible"
+      ],
       "section15": "NEW",
       "note": "Quoting added by the surrounding text: the pair stays visible behind escaped quotes (full tier)."
     },
@@ -151,6 +299,12 @@
       "id": "matrix-quoting-keywords-feedback-sessionid-hunter2",
       "check": "matrix",
       "match": "matrix:keywords:feedback: {\"sessionid\":\"hunter2\"}:*",
+      "modes": [
+        "pii"
+      ],
+      "kinds": [
+        "secret-visible"
+      ],
       "section15": "NEW",
       "note": "Quoting added by the surrounding text: a JSON pair stays visible behind escaped quotes."
     },
@@ -158,6 +312,12 @@
       "id": "matrix-quoting-keywords-review-single-quoted-sessionid",
       "check": "matrix",
       "match": "matrix:keywords:review: single quoted sessionid:*",
+      "modes": [
+        "pii"
+      ],
+      "kinds": [
+        "secret-visible"
+      ],
       "section15": "NEW",
       "note": "Quoting added by the surrounding text: a single-quoted value stays visible inside single quotes."
     },
@@ -165,6 +325,12 @@
       "id": "matrix-quoting-keywords-review-single-quoted-session-id-cannot-c",
       "check": "matrix",
       "match": "matrix:keywords:review: single-quoted session ID cannot close after CRLF:*",
+      "modes": [
+        "pii"
+      ],
+      "kinds": [
+        "changed-must-stay"
+      ],
       "section15": "NEW",
       "note": "Quoting added by the surrounding text: the quote rule closes across the wrapper escapes."
     },
@@ -172,6 +338,12 @@
       "id": "matrix-quoting-keywords-strict-worst-case-180-quoted-kept-lookin",
       "check": "matrix",
       "match": "matrix:keywords:strict worst case: 180 quoted kept-looking pairs, the last quote is open:*",
+      "modes": [
+        "strict"
+      ],
+      "kinds": [
+        "changed-must-stay"
+      ],
       "section15": "NEW",
       "note": "Quoting added by the surrounding text: kept stand-ins are redacted when the wrapper adds quotes."
     }

@@ -4,23 +4,29 @@
  * section 15.
  */
 import { expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { GAP_KINDS } from './checks.ts';
 import { gapProblems, gapTitles, judgeGaps, type Failure, type Gap } from './gaps.ts';
 
 const gap = (id: string, match: string, check: Gap['check'] = 'matrix'): Gap => ({
     id,
     check,
     match,
+    modes: ['compat', 'strict', 'pii'],
+    kinds: ['secret-visible'],
     section15: 'Bearer credentials',
     note: 'n',
 });
 
-const failure = (id: string, gappable = true): Failure => ({
+const failure = (id: string, kind: Failure['kind'] = 'secret-visible'): Failure => ({
     id,
     check: id.startsWith('matrix:') ? 'matrix' : 'json-property',
     tier: 'standard',
     mode: 'compat',
+    pii: false,
+    kind,
     reason: 'visible',
-    gappable,
 });
 
 test('a failure that an entry matches is a known gap', () => {
@@ -50,7 +56,7 @@ test('an entry covers the failures of its own check only', () => {
 
 test('the fail-closed placeholder is never a known gap', () => {
     const entry = gap('a', 'json-property:numeric-secret:*', 'json-property');
-    const judged = judgeGaps([failure('json-property:numeric-secret:pin:1', false)], [entry]);
+    const judged = judgeGaps([failure('json-property:numeric-secret:pin:1', 'error-placeholder')], [entry]);
     expect(judged.unknown).toHaveLength(1);
     expect(judged.closed).toEqual([entry]);
 });
@@ -62,6 +68,39 @@ test('one failure belongs to every entry that matches it', () => {
     ];
     const judged = judgeGaps([failure('json-property:numeric-secret:pin:1')], entries);
     expect(judged.closed).toEqual([]);
+});
+
+test('an entry covers the modes it names, not another mode of the same case', () => {
+    const entry = { ...gap('a', 'json-property:*:token:*', 'json-property'), modes: ['compat' as const] };
+    const compat = failure('json-property:secret-string:token:2');
+    const strict = { ...compat, mode: 'strict' as const };
+    const piiRun = { ...strict, pii: true };
+    expect(judgeGaps([compat], [entry]).unknown).toEqual([]);
+    expect(judgeGaps([strict], [entry]).unknown).toEqual([strict]);
+    expect(judgeGaps([piiRun], [entry]).unknown).toEqual([piiRun]);
+    const named = { ...entry, modes: ['pii' as const] };
+    expect(judgeGaps([piiRun], [named]).unknown).toEqual([]);
+});
+
+test('a compat secret-visible entry does not cover a strict invalid-json failure on the same id', () => {
+    const entry = { ...gap('a', 'json-property:*:token:*', 'json-property'), modes: ['compat' as const] };
+    const visible = failure('json-property:secret-string:token:2');
+    const broken = { ...visible, mode: 'strict' as const, kind: 'invalid-json' as const };
+    const judged = judgeGaps([visible, broken], [entry]);
+    expect(judged.unknown).toEqual([broken]);
+    expect(judged.known.get(entry)).toEqual([visible]);
+});
+
+test('an entry covers the kinds it names only', () => {
+    const entry = gap('a', 'json-property:*', 'json-property');
+    const broken = failure('json-property:secret-string:token:2', 'invalid-json');
+    expect(judgeGaps([broken], [entry]).unknown).toEqual([broken]);
+});
+
+test('the kinds of the schema are the kinds the checks emit', () => {
+    const path = join(import.meta.dir, '..', '..', 'spec', 'schema', 'gaps.schema.json');
+    const schema = JSON.parse(readFileSync(path, 'utf8'));
+    expect(schema.properties.gaps.items.properties.kinds.items.enum).toEqual([...GAP_KINDS]);
 });
 
 const SPEC_TEXT = `## 15. Known portability risks

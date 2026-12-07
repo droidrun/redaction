@@ -9,18 +9,24 @@
  *  - approvals: `spec/changes/unreleased.json` entries that turn a finding into an approved change; an
  *    entry that matches no finding is stale.
  */
-import { isWholePlaceholder, ruleOf, splitPlaceholders } from './placeholder.ts';
+import type { Mode } from '../diff/protocol.ts';
+import { isWholePlaceholder, ruleOf, splitPlaceholders, suffixOf } from './placeholder.ts';
 
 /** A redacted range of one atom (a text, a string leaf, a key or a number leaf): units `start` to `end`. */
 export type Span = { start: number; end: number; label: string };
 /** The spans by atom: the whole input of a text, or the path of a leaf or key of a JSON value. */
 export type Coverage = Map<string, Span[]>;
 
-export type Mode = 'compat' | 'strict' | 'pii';
+/** A mode with or without the `pii` option: the columns of the report. */
+export type Column = 'compat' | 'compat+pii' | 'strict' | 'strict+pii';
 export type FindingClass = 'leak' | 'must-stay' | 'widened' | 'relabelled' | 'unaligned';
 export type Finding = { cls: FindingClass; rules: string[]; detail: string };
-export type RunFinding = { id: string; tier: string; mode: Mode; finding: Finding };
+export type RunFinding = { id: string; tier: string; mode: Mode; pii: boolean; finding: Finding };
 export type Approval = { class: FindingClass; mode: Mode; case: string; reason: string };
+
+export function columnOf(mode: Mode, pii: boolean): Column {
+    return pii ? `${mode}+pii` : mode;
+}
 
 const DETAIL_UNITS = 60;
 
@@ -176,16 +182,21 @@ function rulesOf(spans: Span[]): string[] {
     return [...new Set(spans.map((span) => ruleOf(span.label)))].sort();
 }
 
-/** The input text of a span, for a report line (atoms of a JSON value are named by their path). */
-function spanText(input: unknown, atom: string, span: Span): string {
+/** The input string of an atom (a text, a string leaf, a number leaf or a key of a JSON value). */
+function atomText(input: unknown, atom: string): string {
     const path = JSON.parse(atom) as string[];
     let value: unknown = input;
     for (const segment of path) {
-        if (segment.startsWith('key:')) return clip(segment.slice(4).slice(span.start, span.end));
+        if (segment.startsWith('key:')) return segment.slice(4);
         const key = segment.slice(2);
         value = Array.isArray(value) ? value[Number(key)] : (value as Record<string, unknown>)?.[key];
     }
-    return clip(typeof value === 'string' ? value.slice(span.start, span.end) : String(value));
+    return typeof value === 'string' ? value : String(value);
+}
+
+/** The input text of a span, for a report line (atoms of a JSON value are named by their path). */
+function spanText(input: unknown, atom: string, span: Span): string {
+    return clip(atomText(input, atom).slice(span.start, span.end));
 }
 
 function labelsKey(spans: Span[] | undefined): string {
@@ -205,6 +216,31 @@ function lostAcross(from: Coverage, by: Coverage, input: unknown): Finding | nul
     };
 }
 
+/** Units of a placeholder suffix that are the text it redacts: a run this long is a copy of the secret. */
+const SUFFIX_RUN = 2;
+
+function unitRuns(text: string): string[] {
+    const runs: string[] = [];
+    for (let at = 0; at + SUFFIX_RUN <= text.length; at++) runs.push(text.slice(at, at + SUFFIX_RUN));
+    return runs;
+}
+
+/** A span of the candidate whose placeholder suffix repeats text of its own range that the placeholders of
+ *  the last release did not carry on that atom: the placeholder shows a part of the secret. */
+function suffixLeak(input: unknown, before: Coverage, after: Coverage): Finding | null {
+    for (const [atom, spans] of after) {
+        const carried = (before.get(atom) ?? []).map((span) => suffixOf(span.label)).join('\n');
+        const text = atomText(input, atom);
+        for (const span of spans) {
+            const range = text.slice(span.start, span.end);
+            const shown = unitRuns(suffixOf(span.label)).find((run) => range.includes(run));
+            if (shown === undefined || carried.includes(shown)) continue;
+            return { cls: 'leak', rules: [ruleOf(span.label)], detail: `${span.label} shows ${clip(shown)}` };
+        }
+    }
+    return null;
+}
+
 /** What changed between the last release and the candidate over one input, or null when nothing did. */
 export function classify(input: unknown, baseline: unknown, candidate: unknown): Finding | null {
     if (JSON.stringify(baseline) === JSON.stringify(candidate)) return null;
@@ -215,7 +251,7 @@ export function classify(input: unknown, baseline: unknown, candidate: unknown):
         const detail = `the output of ${which} does not align with the input`;
         return { cls: 'unaligned', rules: [], detail };
     }
-    const leak = lostAcross(before, after, input);
+    const leak = suffixLeak(input, before, after) ?? lostAcross(before, after, input);
     if (leak !== null) return leak;
     const wider = lostAcross(after, before, input);
     if (wider !== null) return { ...wider, cls: 'widened' };
@@ -249,8 +285,9 @@ export function matchesCase(pattern: string, id: string): boolean {
     return new RegExp(`^${escaped.join('.*')}$`, 's').test(id);
 }
 
-/** A finding that fails the run unless approved: every leak, must-stay and unaligned, and in compat mode also
- *  every widened and relabelled output. Strict and pii changes of the second kind are only reported. */
+/** A finding that fails the run unless approved: every leak, must-stay and unaligned, and in compat mode
+ *  (with or without `pii`) also every widened and relabelled output. Strict changes of the second kind are
+ *  only reported. */
 export function failsUnapproved(run: RunFinding): boolean {
     const { cls } = run.finding;
     if (cls === 'leak' || cls === 'must-stay' || cls === 'unaligned') return true;
@@ -262,6 +299,35 @@ function approvalsFor(run: RunFinding, approvals: Approval[]): Approval[] {
         (entry) =>
             entry.class === run.finding.cls && entry.mode === run.mode && matchesCase(entry.case, run.id),
     );
+}
+
+const RELEASE_TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
+
+/** The numbers of a `vX.Y.Z` release tag, or undefined for any other name. */
+function releaseParts(name: string): number[] | undefined {
+    return RELEASE_TAG.exec(name)?.slice(1).map(Number);
+}
+
+export function isReleaseTag(name: string): boolean {
+    return releaseParts(name) !== undefined;
+}
+
+/** Positive when release tag `a` is newer than `b`, negative when older, 0 when equal. */
+export function compareReleases(a: string, b: string): number {
+    const left = releaseParts(a) as number[];
+    const right = releaseParts(b) as number[];
+    const at = left.findIndex((part, i) => part !== right[i]);
+    return at === -1 ? 0 : (left[at] as number) - (right[at] as number);
+}
+
+/** Whether the approvals of `unreleased.json` (made against release `approved`) apply to a run against
+ *  `baseline`: only against that very release. A newer release means the file is to be emptied. */
+export type ApprovalScope = 'apply' | 'newer-baseline' | 'other';
+
+export function approvalScope(approved: string, baseline: string): ApprovalScope {
+    if (approved === baseline) return 'apply';
+    const newer = isReleaseTag(baseline) && compareReleases(baseline, approved) > 0;
+    return newer ? 'newer-baseline' : 'other';
 }
 
 export type Judgement = { failing: RunFinding[]; approved: RunFinding[]; stale: Approval[] };

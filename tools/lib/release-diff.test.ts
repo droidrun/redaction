@@ -6,7 +6,9 @@ import { expect, test } from 'bun:test';
 import {
     alignText,
     alignValue,
+    approvalScope,
     classify,
+    columnOf,
     judge,
     matchesCase,
     stayFinding,
@@ -123,8 +125,13 @@ test('a must-stay input that the candidate changes names the rule', () => {
     expect(stayFinding('Error: Code: E1234', 'Error: Code: E1234')).toBeNull();
 });
 
-function found(cls: RunFinding['finding']['cls'], mode: RunFinding['mode'], id = 'case-1'): RunFinding {
-    return { id, tier: 'standard', mode, finding: { cls, rules: [], detail: '' } };
+function found(
+    cls: RunFinding['finding']['cls'],
+    mode: RunFinding['mode'],
+    pii = false,
+    id = 'case-1',
+): RunFinding {
+    return { id, tier: 'standard', mode, pii, finding: { cls, rules: [], detail: '' } };
 }
 
 const approve = (cls: Approval['class'], mode: Approval['mode'], pattern: string): Approval => ({
@@ -148,15 +155,37 @@ test('an approval matches class and mode, not the other classes', () => {
     expect(judge([run], [approve('relabelled', 'strict', 'case-1')]).failing).toEqual([run]);
 });
 
-test('a strict or pii widening is reported and passes', () => {
-    expect(judge([found('widened', 'strict'), found('relabelled', 'pii')], []).failing).toEqual([]);
+test('a strict widening or relabelling, with or without pii, is reported and passes', () => {
+    const runs = [found('widened', 'strict'), found('relabelled', 'strict', true)];
+    expect(judge(runs, []).failing).toEqual([]);
 });
 
-test('a leak, a must-stay and an unaligned output fail in every mode', () => {
-    for (const mode of ['compat', 'strict', 'pii'] as const) {
-        const runs = [found('leak', mode), found('must-stay', mode), found('unaligned', mode)];
-        expect(judge(runs, []).failing).toHaveLength(3);
+test('a compat change with the pii option needs an approval as well', () => {
+    const finding = classify(
+        'contact person@example.com today',
+        'contact [REDACTED:email] today',
+        'contact [REDACTED:email] [REDACTED:other]',
+    );
+    expect(finding?.cls).toBe('widened');
+    const run = found('widened', 'compat', true);
+    expect(judge([run], []).failing).toEqual([run]);
+    expect(judge([run], [approve('widened', 'compat', 'case-1')]).failing).toEqual([]);
+});
+
+test('a leak, a must-stay and an unaligned output fail in every mode, with or without pii', () => {
+    for (const mode of ['compat', 'strict'] as const) {
+        for (const pii of [false, true]) {
+            const classes = ['leak', 'must-stay', 'unaligned'] as const;
+            const runs = classes.map((cls) => found(cls, mode, pii));
+            expect(judge(runs, []).failing).toHaveLength(3);
+        }
     }
+});
+
+test('the report columns name the mode and the pii option', () => {
+    expect(columnOf('compat', false)).toBe('compat');
+    expect(columnOf('compat', true)).toBe('compat+pii');
+    expect(columnOf('strict', true)).toBe('strict+pii');
 });
 
 test('an approval that matches nothing is stale', () => {
@@ -169,4 +198,47 @@ test('a case pattern is literal except for `*`', () => {
     expect(matchesCase('matrix:*:plain:*', 'matrix:f:n:plain:compat')).toBe(true);
     expect(matchesCase('a.b', 'axb')).toBe(false);
     expect(matchesCase('exact', 'exact2')).toBe(false);
+});
+
+test('approvals apply only against the release they were approved against', () => {
+    expect(approvalScope('v0.4.1', 'v0.4.1')).toBe('apply');
+    expect(approvalScope('v0.4.1', 'v0.4.2')).toBe('newer-baseline');
+    expect(approvalScope('v0.4.1', 'v0.10.0')).toBe('newer-baseline');
+    expect(approvalScope('v0.4.1', 'v0.4.0')).toBe('other');
+    expect(approvalScope('v0.4.1', 'dd55c14')).toBe('other');
+});
+
+test('a placeholder suffix that repeats text it redacts is a leak', () => {
+    const finding = classify(
+        'password=abcDEF123ghiXYZ9',
+        'password=[REDACTED:generic-keyword]',
+        'password=[REDACTED:generic-keyword:XYZ9]',
+    );
+    expect(finding?.cls).toBe('leak');
+    expect(finding?.rules).toEqual(['generic-keyword']);
+});
+
+test('a suffix that the last release carried too, or that is no part of the text, is not a leak', () => {
+    const input = 'password=abcDEF123ghiXYZ9';
+    const same = classify(
+        input,
+        'password=[REDACTED:generic-keyword:XYZ9]',
+        'password=[REDACTED:generic-keyword:XYZ9]',
+    );
+    expect(same).toBeNull();
+    const other = classify(
+        input,
+        'password=[REDACTED:generic-keyword]',
+        'password=[REDACTED:generic-keyword:old]',
+    );
+    expect(other?.cls).toBe('relabelled');
+});
+
+test('a candidate that drops the suffix of the last release is relabelled', () => {
+    const finding = classify(
+        'password=abcDEF123ghiXYZ9',
+        'password=[REDACTED:generic-keyword:XYZ9]',
+        'password=[REDACTED:generic-keyword]',
+    );
+    expect(finding?.cls).toBe('relabelled');
 });

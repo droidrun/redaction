@@ -5,8 +5,8 @@
  *
  *   - a leak: something the last release redacted is visible now;
  *   - a must-stay input (spec/vectors/false-positives.json) that the candidate changes;
- *   - an output change in compat mode that spec/changes/unreleased.json does not approve (strict and pii
- *     changes that only widen or relabel are reported);
+ *   - an output change in compat mode (with or without `pii`) that spec/changes/unreleased.json does not
+ *     approve (strict changes that only widen or relabel are reported);
  *   - a failure of the context matrix or the JSON property that spec/gaps.json does not list, and a gap
  *     that no longer fails.
  *
@@ -22,21 +22,25 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { allCases, vectorFileCases, type DiffCase } from './diff/cases.ts';
-import { lines, toLine, type Request, type Tier } from './diff/protocol.ts';
+import { allCases, optsFor, vectorFileCases, type DiffCase } from './diff/cases.ts';
+import { lines, toLine, type Mode, type Request, type Tier } from './diff/protocol.ts';
 import { runCheck } from './lib/checks.ts';
 import { checkOf, gapProblems, gapTitles, judgeGaps, type Failure, type Gap } from './lib/gaps.ts';
 import { readChecked } from './lib/json-files.ts';
 import { propertyCases, DEFAULT_SEED } from './lib/json-property.ts';
 import {
+    approvalScope,
     classify,
     clip,
+    columnOf,
+    compareReleases,
+    isReleaseTag,
     judge,
     stayFinding,
     type Approval,
+    type Column,
     type Finding,
     type FindingClass,
-    type Mode,
     type RunFinding,
 } from './lib/release-diff.ts';
 import { loadVectors } from './lib/vectors.ts';
@@ -45,13 +49,12 @@ const ROOT = resolve(import.meta.dir, '..');
 const SPEC = join(ROOT, 'spec');
 const RUNNER = join(ROOT, 'tools', 'diff', 'runner-ts.ts');
 const TIERS: Tier[] = ['standard', 'full'];
-const MODES: Mode[] = ['compat', 'strict', 'pii'];
+const COLUMNS: Column[] = ['compat', 'compat+pii', 'strict', 'strict+pii'];
 const CLASSES: FindingClass[] = ['leak', 'must-stay', 'widened', 'relabelled', 'unaligned'];
 const DEADLINE_MS = 20 * 60 * 1000;
 const SEND_CHUNK = 200;
-const RELEASE_TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
 
-type Variant = { mode: 'compat' | 'strict'; pii: boolean; label: Mode };
+type Variant = { mode: Mode; pii: boolean };
 type Run = { id: string; item: DiffCase; tier: Tier; variant: Variant };
 type Answer = { outText: string; crashed: boolean };
 
@@ -68,17 +71,10 @@ function git(args: string[], cwd = ROOT): string {
 
 /** The highest `vX.Y.Z` tag reachable from HEAD. */
 function lastRelease(): string {
-    const tags = git(['tag', '--merged', 'HEAD', '--list', 'v[0-9]*']).split('\n');
-    const versions = tags
-        .map((tag) => ({ tag, parts: RELEASE_TAG.exec(tag)?.slice(1).map(Number) }))
-        .filter((item): item is { tag: string; parts: number[] } => item.parts !== undefined);
-    versions.sort((a, b) => {
-        const at = a.parts.findIndex((part, i) => part !== b.parts[i]);
-        return at === -1 ? 0 : (b.parts[at] as number) - (a.parts[at] as number);
-    });
-    const first = versions[0];
+    const tags = git(['tag', '--merged', 'HEAD', '--list', 'v[0-9]*']).split('\n').filter(isReleaseTag);
+    const first = tags.sort((a, b) => compareReleases(b, a))[0];
     if (first === undefined) fail('no v* release tag is reachable from HEAD (fetch the tags)');
-    return first.tag;
+    return first;
 }
 
 const cleanups: Array<() => void> = [];
@@ -130,16 +126,11 @@ function buildPackage(ref: string | undefined): string {
 }
 
 function variantsOf(item: DiffCase): Variant[] {
-    if (item.modes !== undefined) {
-        return item.modes.map((mode) => {
-            const pii = item.opts.pii === true;
-            return { mode, pii, label: pii ? 'pii' : mode };
-        });
-    }
+    if (item.modes !== undefined) return item.modes.map((mode) => ({ mode, pii: item.opts.pii === true }));
     return [
-        { mode: 'compat', pii: false, label: 'compat' },
-        { mode: 'strict', pii: false, label: 'strict' },
-        { mode: 'strict', pii: true, label: 'pii' },
+        { mode: 'compat', pii: false },
+        { mode: 'strict', pii: false },
+        { mode: 'strict', pii: true },
     ];
 }
 
@@ -156,7 +147,8 @@ function runsOf(cases: DiffCase[]): Run[] {
 function requestOf(entry: Run): Request {
     const { item, tier, variant } = entry;
     const opts = variant.pii ? { ...item.opts, pii: true } : item.opts;
-    return { id: entry.id, kind: item.kind, tier, mode: variant.mode, opts, input: item.input };
+    const sent = optsFor(opts, tier, variant.mode);
+    return { id: entry.id, kind: item.kind, tier, mode: variant.mode, opts: sent, input: item.input };
 }
 
 /** Starts the runner on `entry`, sends every request and returns the answers by id. */
@@ -190,7 +182,7 @@ async function answers(entry: string, runs: Run[]): Promise<Map<string, Answer>>
     return found;
 }
 
-type Tally = Record<Mode, Record<FindingClass | 'same', number>>;
+type Tally = Record<Column, Record<FindingClass | 'same', number>>;
 type RuleRow = { count: number; examples: string[] };
 
 function emptyTally(): Tally {
@@ -202,7 +194,7 @@ function emptyTally(): Tally {
         relabelled: 0,
         unaligned: 0,
     });
-    return { compat: row(), strict: row(), pii: row() };
+    return { compat: row(), 'compat+pii': row(), strict: row(), 'strict+pii': row() };
 }
 
 type Outcome = {
@@ -220,8 +212,8 @@ function parsed(answer: Answer): unknown {
  *  that it moved. */
 function findingsOf(entry: Run, base: Answer, cand: Answer): RunFinding[] {
     const { item, tier } = entry;
-    const mode = entry.variant.label;
-    const finding = (found: Finding): RunFinding => ({ id: item.id, tier, mode, finding: found });
+    const { mode, pii } = entry.variant;
+    const finding = (found: Finding): RunFinding => ({ id: item.id, tier, mode, pii, finding: found });
     if (base.crashed || cand.crashed) {
         if (base.crashed === cand.crashed) return [];
         return [finding({ cls: 'unaligned', rules: [], detail: 'a runner exception in one of the builds' })];
@@ -241,14 +233,16 @@ function failureOf(entry: Run, cand: Answer): Failure | null {
     if (check === undefined || kind === undefined || cand.crashed) return null;
     const failed = runCheck(check, item.input, parsed(cand));
     if (failed === null) return null;
-    return { id: item.id, check: kind, tier, mode: entry.variant.label, ...failed };
+    const { mode, pii } = entry.variant;
+    return { id: item.id, check: kind, tier, mode, pii, ...failed };
 }
 
 function countFinding(outcome: Outcome, run: RunFinding): void {
-    outcome.tally[run.mode][run.finding.cls] += 1;
+    const column = columnOf(run.mode, run.pii);
+    outcome.tally[column][run.finding.cls] += 1;
     const rules = run.finding.rules.length > 0 ? run.finding.rules : ['(none)'];
     for (const rule of rules) {
-        const key = `${run.finding.cls}|${run.mode}|${rule}`;
+        const key = `${run.finding.cls}|${column}|${rule}`;
         const row = outcome.rows.get(key) ?? { count: 0, examples: [] };
         row.count += 1;
         if (row.examples.length < 2) row.examples.push(`${run.id}: ${run.finding.detail}`);
@@ -263,7 +257,7 @@ function outcomeOf(runs: Run[], before: Map<string, Answer>, after: Map<string, 
         const cand = after.get(entry.id);
         if (base === undefined || cand === undefined) fail(`no answer for ${entry.item.id} (${entry.tier})`);
         const found = findingsOf(entry, base, cand);
-        if (found.length === 0) outcome.tally[entry.variant.label].same += 1;
+        if (found.length === 0) outcome.tally[columnOf(entry.variant.mode, entry.variant.pii)].same += 1;
         for (const run of found) countFinding(outcome, run);
         outcome.findings.push(...found);
         const failure = failureOf(entry, cand);
@@ -274,8 +268,10 @@ function outcomeOf(runs: Run[], before: Map<string, Answer>, after: Map<string, 
 
 function printTally(tally: Tally): void {
     const header = ['mode', 'same', ...CLASSES];
-    const count = (mode: Mode, cls: string): string => String(tally[mode][cls as FindingClass | 'same']);
-    const rows = [header, ...MODES.map((mode) => [mode, ...header.slice(1).map((cls) => count(mode, cls))])];
+    const count = (column: Column, cls: string): string =>
+        String(tally[column][cls as FindingClass | 'same']);
+    const body = COLUMNS.map((column) => [column, ...header.slice(1).map((cls) => count(column, cls))]);
+    const rows = [header, ...body];
     const widths = header.map((_, i) => Math.max(...rows.map((row) => (row[i] as string).length)));
     for (const row of rows) console.log(row.map((cell, i) => cell.padEnd(widths[i] as number)).join('  '));
 }
@@ -295,11 +291,13 @@ function printRules(rows: Map<string, RuleRow>): void {
 function describe(run: RunFinding): string {
     const { finding } = run;
     const rules = finding.rules.join(',') || '-';
-    return `[${finding.cls}] ${run.mode}/${run.tier} ${run.id} rules ${rules}: ${finding.detail}`;
+    const column = columnOf(run.mode, run.pii);
+    return `[${finding.cls}] ${column}/${run.tier} ${run.id} rules ${rules}: ${finding.detail}`;
 }
 
 function describeFailure(item: Failure): string {
-    return `[${item.check}] ${item.mode}/${item.tier} ${item.id}: ${item.reason}`;
+    const column = columnOf(item.mode, item.pii);
+    return `[${item.check}] ${column}/${item.tier} ${item.id} (${item.kind}): ${item.reason}`;
 }
 
 /** The first `show` lines and a count of the rest. */
@@ -330,7 +328,7 @@ async function main(): Promise<void> {
     const candidate = argOf(args, '--candidate');
     const started = Date.now();
     const deadline = setTimeout(() => fail('the run exceeded its deadline'), DEADLINE_MS);
-    const changes = readChecked<{ entries: Approval[] }>(
+    const changes = readChecked<{ baseline: string; entries: Approval[] }>(
         join(SPEC, 'changes', 'unreleased.json'),
         join(SPEC, 'schema', 'changes.schema.json'),
     );
@@ -351,11 +349,16 @@ async function main(): Promise<void> {
     console.log('');
     printTally(outcome.tally);
     printRules(outcome.rows);
-    const judged = judge(outcome.findings, changes.entries);
+    const scope = approvalScope(changes.baseline, baseline);
+    const approvals = scope === 'apply' ? changes.entries : [];
+    const judged = judge(outcome.findings, approvals);
     const known = judgeGaps(outcome.failures, gaps.gaps);
     const failuresFile = argOf(args, '--failures');
     if (failuresFile !== undefined) writeFileSync(failuresFile, `${JSON.stringify(outcome.failures)}\n`);
     console.log(`\napproved changes: ${judged.approved.length} runs`);
+    const ignored = `approvals are for ${changes.baseline}, baseline is ${baseline}`;
+    if (scope === 'newer-baseline') console.log(`${ignored}: empty spec/changes/unreleased.json`);
+    if (scope === 'other') console.log(`${ignored}: the approvals do not apply`);
     const covered = outcome.failures.length - known.unknown.length;
     console.log(`known gaps: ${gaps.gaps.length} entries cover ${covered} failing runs`);
     const closure = argOf(args, '--seed') === undefined ? known.closed : [];
