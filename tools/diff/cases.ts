@@ -2,7 +2,9 @@
  * The cases of the differential test, all seeded and deterministic: the golden corpus families
  * (tools/corpus), the inputs of every spec vector file, the upstream secretlint fixtures, the attack
  * units of the scaling test at small sizes, and a differential family of random mixes of all of those
- * with astral characters and lone surrogates.
+ * with astral characters and lone surrogates, and the context matrix: every text vector inside 12 wrappers
+ * (tools/lib/contexts.ts). `vectorFileCases` are the vectors themselves, with their file and name, for the
+ * release gate.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -13,8 +15,11 @@ import { mulberry32, pick, type Rng } from '../corpus/rng.ts';
 import { FORMAT_SAMPLES, SCANNER_SAMPLES } from '../corpus/samples.ts';
 import { caseInput, type CaseOpts } from '../corpus/types.ts';
 import { attacksFor, attackText } from '../lib/attacks.ts';
+import type { Check } from '../lib/checks.ts';
+import { matrixCases } from '../lib/contexts.ts';
 import { readSpecDir } from '../lib/spec-patterns.ts';
-import type { Kind, Mode, RequestOpts } from './protocol.ts';
+import { loadVectors } from '../lib/vectors.ts';
+import type { Kind, Mode, RequestOpts, Tier } from './protocol.ts';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
 const SPEC = join(ROOT, 'spec');
@@ -32,6 +37,10 @@ export type DiffCase = {
     opts: RequestOpts;
     /** Only these modes (a vector case names its mode); default both. */
     modes?: Mode[];
+    /** The input is ordinary text of the must-stay corpus: the candidate must not change it. */
+    mustStay?: boolean;
+    /** Absolute checks of the candidate's output per tier (the matrix and the JSON property). */
+    checks?: Partial<Record<Tier, Check>>;
 };
 
 function requestOpts(opts: CaseOpts | undefined): RequestOpts {
@@ -221,8 +230,47 @@ function mixCases(): DiffCase[] {
     return cases;
 }
 
+/** Every vector of spec/vectors as `vector:FILE:CASE`, in its own mode and options. */
+export function vectorFileCases(): DiffCase[] {
+    return loadVectors(join(SPEC, 'vectors')).flatMap((vector) => {
+        if (tooLong(vector.input)) return [];
+        return [
+            {
+                id: `vector:${vector.file}:${vector.name}`,
+                family: 'vector-file',
+                kind: kindOf(vector.input),
+                input: vector.input,
+                opts: vector.opts,
+                modes: [vector.mode],
+                mustStay: vector.mustStay,
+            },
+        ];
+    });
+}
+
+/** The vectors in their wrappers: the wrapper chooses text or JSON, the vector chooses mode and options. */
+function contextCases(): DiffCase[] {
+    return matrixCases(loadVectors(join(SPEC, 'vectors'))).map((item) => ({
+        id: item.id,
+        family: 'matrix',
+        kind: item.kind,
+        input: item.input,
+        opts: item.opts,
+        modes: [item.mode],
+        mustStay: item.mustStay,
+        checks: item.checks,
+    }));
+}
+
 export function allCases(): DiffCase[] {
-    const cases = [...corpusCases(), ...vectorCases(), ...fixtureCases(), ...attackCases(), ...mixCases()];
+    const cases = [
+        ...corpusCases(),
+        ...vectorCases(),
+        ...fixtureCases(),
+        ...attackCases(),
+        ...mixCases(),
+        ...contextCases(),
+    ];
     const ids = new Set(cases.map((item) => item.id));
     if (ids.size !== cases.length) throw new Error('duplicate case ids');
     return cases;

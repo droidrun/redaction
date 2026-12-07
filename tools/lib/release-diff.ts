@@ -1,0 +1,281 @@
+/**
+ * The logic of the release gate (tools/release-diff.ts), free of processes and files so that it is tested
+ * with literal fixtures:
+ *
+ *  - alignment: an output is split by the placeholder grammar and its literal segments are matched in order
+ *    against the input; what lies between them is the redacted ranges, each with its placeholder;
+ *  - classification: the ranges of the last release and of the candidate over the same input give `leak`,
+ *    `widened`, `relabelled` or `unaligned`; the must-stay corpus gives `must-stay`;
+ *  - approvals: `spec/changes/unreleased.json` entries that turn a finding into an approved change; an
+ *    entry that matches no finding is stale.
+ */
+import { isWholePlaceholder, ruleOf, splitPlaceholders } from './placeholder.ts';
+
+/** A redacted range of one atom (a text, a string leaf, a key or a number leaf): units `start` to `end`. */
+export type Span = { start: number; end: number; label: string };
+/** The spans by atom: the whole input of a text, or the path of a leaf or key of a JSON value. */
+export type Coverage = Map<string, Span[]>;
+
+export type Mode = 'compat' | 'strict' | 'pii';
+export type FindingClass = 'leak' | 'must-stay' | 'widened' | 'relabelled' | 'unaligned';
+export type Finding = { cls: FindingClass; rules: string[]; detail: string };
+export type RunFinding = { id: string; tier: string; mode: Mode; finding: Finding };
+export type Approval = { class: FindingClass; mode: Mode; case: string; reason: string };
+
+const DETAIL_UNITS = 60;
+
+export function clip(text: string, length = DETAIL_UNITS): string {
+    return text.length > length ? `${text.slice(0, length)}…` : text;
+}
+
+/** The start of every literal after the first, or null. The first literal is a prefix, the last a suffix,
+ *  the ones between are found left to right, each leaving a non-empty range before it. The leftmost choice
+ *  for a literal leaves the most room for the rest, so when this fails no alignment exists. */
+function literalStarts(input: string, literals: string[], first: number, tailStart: number): number[] | null {
+    const last = literals.length - 1;
+    const starts: number[] = [];
+    let at = first;
+    for (let i = 1; i < last; i++) {
+        const literal = literals[i] as string;
+        const found = input.indexOf(literal, at + 1);
+        if (found === -1 || found + literal.length >= tailStart) return null;
+        starts.push(found);
+        at = found + literal.length;
+    }
+    if (tailStart <= at) return null;
+    starts.push(tailStart);
+    return starts;
+}
+
+/** The redacted ranges of `output` over `input` (a text), or null when the literal segments do not fit.
+ *  A range whose input text is the placeholder itself was in the input already and is not a redaction. */
+export function alignText(input: string, output: string): Span[] | null {
+    if (input === output) return [];
+    const { literals, placeholders } = splitPlaceholders(output);
+    if (placeholders.length === 0) return null;
+    const head = literals[0] as string;
+    const tail = literals[placeholders.length] as string;
+    if (!input.startsWith(head) || !input.endsWith(tail)) return null;
+    const starts = literalStarts(input, literals, head.length, input.length - tail.length);
+    if (starts === null) return null;
+    const spans: Span[] = [];
+    let from = head.length;
+    placeholders.forEach((label, index) => {
+        const end = starts[index] as number;
+        if (input.slice(from, end) !== label) spans.push({ start: from, end, label });
+        from = end + (literals[index + 1] as string).length;
+    });
+    return spans;
+}
+
+type Path = readonly string[];
+
+function atomId(path: Path): string {
+    return JSON.stringify(path);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function addSpans(coverage: Coverage, path: Path, spans: Span[]): void {
+    if (spans.length > 0) coverage.set(atomId(path), spans);
+}
+
+/** A value replaced by one placeholder: every atom under it is redacted whole. */
+function markWhole(value: unknown, path: Path, label: string, coverage: Coverage): void {
+    if (Array.isArray(value)) {
+        value.forEach((item, index) => markWhole(item, [...path, `i:${index}`], label, coverage));
+        return;
+    }
+    if (isRecord(value)) {
+        for (const [key, item] of Object.entries(value)) {
+            addSpans(coverage, [...path, `key:${key}`], [{ start: 0, end: key.length, label }]);
+            markWhole(item, [...path, `k:${key}`], label, coverage);
+        }
+        return;
+    }
+    const length = typeof value === 'string' ? value.length : String(value).length;
+    addSpans(coverage, path, [{ start: 0, end: length, label }]);
+}
+
+/** Pairs the keys of an input object with those of its output: equal keys first, the rest in order. */
+type Members = Record<string, unknown>;
+
+function pairKeys(input: Members, output: Members): [string, string][] | null {
+    const outKeys = Object.keys(output);
+    const rest = outKeys.filter((key) => !Object.hasOwn(input, key));
+    const lost = Object.keys(input).filter((key) => !Object.hasOwn(output, key));
+    if (rest.length !== lost.length) return null;
+    const pairs: [string, string][] = Object.keys(input)
+        .filter((key) => Object.hasOwn(output, key))
+        .map((key): [string, string] => [key, key]);
+    lost.forEach((key, index) => pairs.push([key, rest[index] as string]));
+    return pairs;
+}
+
+function walk(input: unknown, output: unknown, path: Path, coverage: Coverage): boolean {
+    if (typeof input === 'string' && typeof output === 'string') {
+        const spans = alignText(input, output);
+        if (spans === null) return false;
+        addSpans(coverage, path, spans);
+        return true;
+    }
+    if (Array.isArray(input) && Array.isArray(output)) {
+        if (input.length !== output.length) return false;
+        return input.every((item, index) => walk(item, output[index], [...path, `i:${index}`], coverage));
+    }
+    if (isRecord(input) && isRecord(output)) {
+        const pairs = pairKeys(input, output);
+        if (pairs === null) return false;
+        return pairs.every(([inKey, outKey]) => {
+            if (inKey !== outKey) {
+                const spans = alignText(inKey, outKey);
+                if (spans === null) return false;
+                addSpans(coverage, [...path, `key:${inKey}`], spans);
+            }
+            return walk(input[inKey], output[outKey], [...path, `k:${inKey}`], coverage);
+        });
+    }
+    if (typeof output === 'string' && isWholePlaceholder(output)) {
+        markWhole(input, path, output, coverage);
+        return true;
+    }
+    return Object.is(input, output);
+}
+
+/** The redacted ranges of an output value over its input value, or null when the two do not align. */
+export function alignValue(input: unknown, output: unknown): Coverage | null {
+    const coverage: Coverage = new Map();
+    return walk(input, output, [], coverage) ? coverage : null;
+}
+
+function mergedUnits(spans: Span[] | undefined): Array<[number, number]> {
+    const sorted = [...(spans ?? [])].sort((a, b) => a.start - b.start);
+    const merged: Array<[number, number]> = [];
+    for (const span of sorted) {
+        const last = merged[merged.length - 1];
+        if (last !== undefined && span.start <= last[1]) last[1] = Math.max(last[1], span.end);
+        else merged.push([span.start, span.end]);
+    }
+    return merged;
+}
+
+/** The spans of `from` that have a unit outside the spans of `by`. */
+function notCovered(from: Span[] | undefined, by: Span[] | undefined): Span[] {
+    const units = mergedUnits(by);
+    const inside = (span: Span): boolean => units.some(([from, to]) => from <= span.start && span.end <= to);
+    return (from ?? []).filter((span) => !inside(span));
+}
+
+function atomsOf(...coverages: Coverage[]): string[] {
+    return [...new Set(coverages.flatMap((coverage) => [...coverage.keys()]))];
+}
+
+function rulesOf(spans: Span[]): string[] {
+    return [...new Set(spans.map((span) => ruleOf(span.label)))].sort();
+}
+
+/** The input text of a span, for a report line (atoms of a JSON value are named by their path). */
+function spanText(input: unknown, atom: string, span: Span): string {
+    const path = JSON.parse(atom) as string[];
+    let value: unknown = input;
+    for (const segment of path) {
+        if (segment.startsWith('key:')) return clip(segment.slice(4).slice(span.start, span.end));
+        const key = segment.slice(2);
+        value = Array.isArray(value) ? value[Number(key)] : (value as Record<string, unknown>)?.[key];
+    }
+    return clip(typeof value === 'string' ? value.slice(span.start, span.end) : String(value));
+}
+
+function labelsKey(spans: Span[] | undefined): string {
+    return (spans ?? []).map((span) => `${span.start}-${span.end}-${span.label}`).join(';');
+}
+
+function lostAcross(from: Coverage, by: Coverage, input: unknown): Finding | null {
+    const found = atomsOf(from, by).flatMap((atom) =>
+        notCovered(from.get(atom), by.get(atom)).map((span) => ({ atom, span })),
+    );
+    if (found.length === 0) return null;
+    const first = found[0] as { atom: string; span: Span };
+    return {
+        cls: 'leak',
+        rules: rulesOf(found.map((item) => item.span)),
+        detail: spanText(input, first.atom, first.span),
+    };
+}
+
+/** What changed between the last release and the candidate over one input, or null when nothing did. */
+export function classify(input: unknown, baseline: unknown, candidate: unknown): Finding | null {
+    if (JSON.stringify(baseline) === JSON.stringify(candidate)) return null;
+    const before = alignValue(input, baseline);
+    const after = alignValue(input, candidate);
+    if (before === null || after === null) {
+        const which = before === null ? 'the last release' : 'the candidate';
+        const detail = `the output of ${which} does not align with the input`;
+        return { cls: 'unaligned', rules: [], detail };
+    }
+    const leak = lostAcross(before, after, input);
+    if (leak !== null) return leak;
+    const wider = lostAcross(after, before, input);
+    if (wider !== null) return { ...wider, cls: 'widened' };
+    const atoms = atomsOf(before, after);
+    const moved = atoms.filter((atom) => labelsKey(before.get(atom)) !== labelsKey(after.get(atom)));
+    if (moved.length === 0) {
+        return { cls: 'unaligned', rules: [], detail: 'the outputs differ outside the placeholders' };
+    }
+    const spans = moved.flatMap((atom) => after.get(atom) ?? []);
+    const first = moved[0] as string;
+    const detail = spanText(input, first, (after.get(first) ?? [])[0] as Span);
+    return { cls: 'relabelled', rules: rulesOf(spans), detail };
+}
+
+/** A must-stay input that the candidate changed. */
+export function stayFinding(input: unknown, candidate: unknown): Finding | null {
+    if (JSON.stringify(input) === JSON.stringify(candidate)) return null;
+    const after = alignValue(input, candidate);
+    if (after === null) {
+        return { cls: 'must-stay', rules: [], detail: 'the output does not align with the input' };
+    }
+    const first = [...after.entries()][0];
+    const spans = [...after.values()].flat();
+    const detail = first === undefined ? '' : spanText(input, first[0], first[1][0] as Span);
+    return { cls: 'must-stay', rules: rulesOf(spans), detail };
+}
+
+/** `*` matches any run of units, everything else is literal. */
+export function matchesCase(pattern: string, id: string): boolean {
+    const escaped = pattern.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'));
+    return new RegExp(`^${escaped.join('.*')}$`, 's').test(id);
+}
+
+/** A finding that fails the run unless approved: every leak, must-stay and unaligned, and in compat mode also
+ *  every widened and relabelled output. Strict and pii changes of the second kind are only reported. */
+export function failsUnapproved(run: RunFinding): boolean {
+    const { cls } = run.finding;
+    if (cls === 'leak' || cls === 'must-stay' || cls === 'unaligned') return true;
+    return run.mode === 'compat';
+}
+
+function approvalsFor(run: RunFinding, approvals: Approval[]): Approval[] {
+    return approvals.filter(
+        (entry) =>
+            entry.class === run.finding.cls && entry.mode === run.mode && matchesCase(entry.case, run.id),
+    );
+}
+
+export type Judgement = { failing: RunFinding[]; approved: RunFinding[]; stale: Approval[] };
+
+export function judge(runs: RunFinding[], approvals: Approval[]): Judgement {
+    const approved: RunFinding[] = [];
+    const failing: RunFinding[] = [];
+    const used = new Set<Approval>();
+    for (const run of runs) {
+        const entries = approvalsFor(run, approvals);
+        for (const entry of entries) used.add(entry);
+        if (!failsUnapproved(run)) continue;
+        if (entries.length === 0) failing.push(run);
+        else approved.push(run);
+    }
+    return { failing, approved, stale: approvals.filter((entry) => !used.has(entry)) };
+}

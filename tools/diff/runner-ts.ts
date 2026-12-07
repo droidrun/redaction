@@ -1,17 +1,19 @@
 #!/usr/bin/env bun
 /**
  * TypeScript runner of the cross-language differential test (protocol: protocol.ts). Reads requests on stdin,
- * writes responses on stdout.
+ * writes responses on stdout. An argument names the module to run instead of `ts/src/index.ts`: the
+ * release gate (tools/release-diff.ts) starts one runner on the build of the last release and one on the
+ * candidate.
  */
-import {
-    redactJsonValue,
-    redactJsonValueSync,
-    redactText,
-    redactTextSync,
-    shortenRuleId,
-    type Hit,
-} from '../../ts/src/index.ts';
+import { resolve } from 'node:path';
+import type { Hit } from '../../ts/src/index.ts';
 import { lines, toLine, type Request } from './protocol.ts';
+
+type Api = typeof import('../../ts/src/index.ts');
+
+const entry = process.argv[2];
+const api = (await (entry === undefined ? import('../../ts/src/index.ts') : import(resolve(entry)))) as Api;
+const { redactJsonValue, redactJsonValueSync, redactText, redactTextSync, shortenRuleId } = api;
 
 function counts(hits: readonly Hit[]): Array<[string, number]> {
     const totals = new Map<string, number>();

@@ -1,0 +1,51 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "approved output changes of the next release",
+  "description": "The output changes of the working tree against the last release that the release gate (tools/release-diff.ts) accepts. `case` is a case id in which `*` matches any run of characters. An entry that matches no finding of its class and mode is stale and fails the run. The bump PR moves the reasons into CHANGELOG.md and empties the list.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "entries"
+  ],
+  "properties": {
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "class",
+          "mode",
+          "case",
+          "reason"
+        ],
+        "properties": {
+          "class": {
+            "enum": [
+              "leak",
+              "widened",
+              "relabelled",
+              "unaligned",
+              "must-stay"
+            ]
+          },
+          "mode": {
+            "enum": [
+              "compat",
+              "strict",
+              "pii"
+            ]
+          },
+          "case": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}
