@@ -883,6 +883,12 @@
     {"name": "a hit that runs over the closing quote ends at the string content (compat)", "input": "{\"a\":\"x\",\"b\":\"password=\\\"abc\"}", "mode": "compat", "expected": "{\"a\":\"x\",\"b\":\"password=\\\"[REDACTED:generic-keyword]\"}"},
     {"name": "a hit that runs over the closing quote ends at the string content (strict)", "input": "{\"a\":\"x\",\"b\":\"password=\\\"abc\"}", "mode": "strict", "expected": "{\"a\":\"x\",\"b\":\"password=\\\"[REDACTED:generic-keyword]\"}"},
     {"name": "a hit that spans two JSON values replaces the document (compat)", "input": "{\"a\":\"password=\\\"\",\"b\":[1]}", "mode": "compat", "expected": "\"[REDACTED:error]\""},
-    {"name": "a hit that spans two JSON values replaces the document (strict)", "input": "{\"a\":\"password=\\\"\",\"b\":[1]}", "mode": "strict", "expected": "\"[REDACTED:error]\""}
+    {"name": "a hit that spans two JSON values replaces the document (strict)", "input": "{\"a\":\"password=\\\"\",\"b\":[1]}", "mode": "strict", "expected": "\"[REDACTED:error]\""},
+    {"name": "a bare true ends a seed array in JSON and a following field is kept (compat)", "input": "{\"seed\": [\"pipe\", \"ability\", \"frown\", true], \"hour maid\":\"keep\"}", "mode": "compat", "expected": "{\"seed\": [\"[REDACTED:mnemonic]\", \"[REDACTED:mnemonic]\", \"[REDACTED:mnemonic]\", true], \"hour maid\":\"keep\"}"},
+    {"name": "a bare true ends a seed array in JSON and a following field is kept (strict)", "input": "{\"seed\": [\"pipe\", \"ability\", \"frown\", true], \"hour maid\":\"keep\"}", "mode": "strict", "expected": "{\"seed\": [\"[REDACTED:mnemonic]\", \"[REDACTED:mnemonic]\", \"[REDACTED:mnemonic]\", true], \"hour maid\":\"keep\"}"},
+    {"name": "a seed list keeps a terminal period (compat)", "input": "seed: pipe, ability, frown. hour: ok", "mode": "compat", "expected": "seed: [REDACTED:mnemonic]. hour: ok"},
+    {"name": "a seed list keeps a terminal period (strict)", "input": "seed: pipe, ability, frown. hour: ok", "mode": "strict", "expected": "seed: [REDACTED:mnemonic]. hour: ok"},
+    {"name": "a seed list keeps a terminal ellipsis (compat)", "input": "seed: pipe, ability, frown… hour: ok", "mode": "compat", "expected": "seed: [REDACTED:mnemonic]… hour: ok"},
+    {"name": "a seed list keeps a terminal ellipsis (strict)", "input": "seed: pipe, ability, frown… hour: ok", "mode": "strict", "expected": "seed: [REDACTED:mnemonic]… hour: ok"}
   ]
 }
