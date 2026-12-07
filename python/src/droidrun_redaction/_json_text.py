@@ -105,15 +105,16 @@ def _reaches_next_token(json_text: JsonText, value_end: int, end: int) -> bool:
 def _widen_hit(
     text: str, start: int, end: int, json_text: JsonText, at: int, escapes: list[Range]
 ) -> tuple[int, int, bool] | None:
-    """The unit a hit grows to in whole valid JSON (start, end, is string content), or None if it spans
-    two values. An empty result holds no value text. `at` is the first token that ends after `start`."""
+    """The unit a hit grows to in whole valid JSON (start, end, is string content), or None if it starts
+    outside a string and spans two values. An empty result holds no value text. `at` is the first token
+    that ends after `start`."""
     tokens = json_text.tokens
     if at >= len(tokens) or tokens[at][0] > start:
         return _widen_syntax(text, start, end, json_text)
     left, right = tokens[at]
-    if _reaches_next_token(json_text, right, end):
-        return None
     if text[left] != '"':
+        if _reaches_next_token(json_text, right, end):
+            return None
         return left, right, False
     first = _escape_start(escapes, max(start, left + 1))
     return first, max(first, _escape_end(escapes, min(end, right - 1))), True

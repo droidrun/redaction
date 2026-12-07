@@ -153,10 +153,10 @@ func (s *jsonTextScan) widen(units []uint16, h hit, at int) (jsonHit, bool) {
 		return s.widenSyntax(units, h)
 	}
 	token := s.tokens[at]
-	if s.reachesNextToken(token.end, h.end) {
-		return jsonHit{}, false
-	}
 	if units[token.start] != '"' {
+		if s.reachesNextToken(token.end, h.end) {
+			return jsonHit{}, false
+		}
 		return jsonHit{hit{h.id, token.start, token.end}, false}, true
 	}
 	start, end := max(h.start, token.start+1), min(h.end, token.end-1)

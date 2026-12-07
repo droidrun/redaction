@@ -154,7 +154,7 @@ with `mode` (`compat` or `strict`, section 9) and `pii` (boolean, default false,
 1. Let `hits` be empty. For each rule of the rule list of `mode` (4.10) in order, then, when `pii` is true, for each rule
    of `pii` in order, run the rule kind below on the whole text. It returns ranges in the order given by its kind.
    Append `(rule.id, start, end)` for each range to `hits`. Several entries may share an id.
-   Drop PII `phone` and `card` hits that overlap an IBAN-shaped range as specified in 4.24; do not drop standard or full-tier hits.
+   Scan PII `phone` and `card` outside the `iban` hits as specified in 4.24; standard and full-tier hits are not dropped.
    For mnemonic word runs, use the other selected ranges as boundaries (4.25), including PII and, in full-tier
    detection, full-tier hits. This does not change hit precedence on equal starts.
 2. Return `merge(hits)` (section 7).
@@ -782,22 +782,19 @@ one of that same separator before each successive group of four alphanumeric uni
 shorter, according to `n`).
 Otherwise consume `n - 4` contiguous ASCII alphanumeric units. Require end of text or a unit outside `[A-Za-z0-9_]` after
 the last unit. After each lead, resume immediately after its four units, regardless of checksum: a valid IBAN
-can start inside another envelope, even one that is also valid. Merge overlapping valid hits (section 7).
+can start inside another shaped range, even one that is also valid. Merge overlapping valid hits (section 7).
 These are bounded reads (at most 34 alphanumerics plus seven separators before the
 last group, or eight with a one/two-unit final group). Uppercase ASCII letters and remove the grouping separators;
 move the first four compact units to the end. Feed digits as themselves and letters `A`–`Z` as `10`–`35` (two
 base-10 digits) into a running mod-97 remainder, initially zero. Report an `iban` hit for the full range only
 when the original two check digits are in `02`–`98` and the remainder is 1. This does not validate national BBANs.
 
-Every structurally shaped range, whether or not it passes mod-97, excludes overlapping `phone` and `card` hits
-from the **PII rule group only**, before merging. This prevents a broken checksum from turning an IBAN into
-partial phone/card redaction. Scan phone and card rules separately in the nonempty text segments outside
-validated IBANs, as if each segment were its own text; translate ranges back to the original offsets. In
-particular, digits at the end of a validated IBAN do not count as part of the numeric run following it.
-The numeric guard still applies within each segment. Reject remaining hits that overlap any envelope, even
-one with a bad checksum. Envelopes can overlap; in ascending start order discard envelopes ending at or before
-the current hit's start, and reject if the first remaining envelope starts before the hit's end. This is a
-linear sweep over ascending hits per rule.
+Only a range that passes mod-97 excludes overlapping `phone` and `card` hits, and only in the **PII rule group**,
+before merging: scan phone and card rules separately in the nonempty text segments outside the `iban` hits, as if
+each segment were its own text; translate ranges back to the original offsets. In particular, digits at the end of a
+valid IBAN do not count as part of the numeric run following it. The numeric guard still applies within each
+segment. An IBAN-shaped range with a bad checksum is no `iban` hit and excludes nothing: its digits keep the `phone`
+and `card` hits of 0.4.1 (`DE89 3704 0044 0532 0130 01` gives `DE89 3704 [REDACTED:phone] 01`).
 
 ### 4.25 `mnemonic`
 

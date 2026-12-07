@@ -69,7 +69,6 @@ function widenHit(
         if (reachesNextToken(json, token.end, end)) return null;
         return { ruleId, start: token.start, end: token.end, kind: 'scalar' };
     }
-    if (reachesNextToken(json, token.end, end)) return null;
     const from = escapeStart(json, Math.max(start, token.start + 1));
     const to = escapeEnd(text, json, Math.min(end, token.end - 1));
     return { ruleId, start: from, end: Math.max(from, to), kind: 'content' };

@@ -882,13 +882,17 @@
     {"name": "a hit after a closing quote leaves the following value in place (strict)", "input": "{\"a\":\"password=\",\"b\":1}", "mode": "strict", "expected": "{\"a\":\"password=\",\"b\":1}"},
     {"name": "a hit that runs over the closing quote ends at the string content (compat)", "input": "{\"a\":\"x\",\"b\":\"password=\\\"abc\"}", "mode": "compat", "expected": "{\"a\":\"x\",\"b\":\"password=\\\"[REDACTED:generic-keyword]\"}"},
     {"name": "a hit that runs over the closing quote ends at the string content (strict)", "input": "{\"a\":\"x\",\"b\":\"password=\\\"abc\"}", "mode": "strict", "expected": "{\"a\":\"x\",\"b\":\"password=\\\"[REDACTED:generic-keyword]\"}"},
-    {"name": "a hit that spans two JSON values replaces the document (compat)", "input": "{\"a\":\"password=\\\"\",\"b\":[1]}", "mode": "compat", "expected": "\"[REDACTED:error]\""},
-    {"name": "a hit that spans two JSON values replaces the document (strict)", "input": "{\"a\":\"password=\\\"\",\"b\":[1]}", "mode": "strict", "expected": "\"[REDACTED:error]\""},
     {"name": "a bare true ends a seed array in JSON and a following field is kept (compat)", "input": "{\"seed\": [\"pipe\", \"ability\", \"frown\", true], \"hour maid\":\"keep\"}", "mode": "compat", "expected": "{\"seed\": [\"[REDACTED:mnemonic]\", \"[REDACTED:mnemonic]\", \"[REDACTED:mnemonic]\", true], \"hour maid\":\"keep\"}"},
     {"name": "a bare true ends a seed array in JSON and a following field is kept (strict)", "input": "{\"seed\": [\"pipe\", \"ability\", \"frown\", true], \"hour maid\":\"keep\"}", "mode": "strict", "expected": "{\"seed\": [\"[REDACTED:mnemonic]\", \"[REDACTED:mnemonic]\", \"[REDACTED:mnemonic]\", true], \"hour maid\":\"keep\"}"},
     {"name": "a seed list keeps a terminal period (compat)", "input": "seed: pipe, ability, frown. hour: ok", "mode": "compat", "expected": "seed: [REDACTED:mnemonic]. hour: ok"},
     {"name": "a seed list keeps a terminal period (strict)", "input": "seed: pipe, ability, frown. hour: ok", "mode": "strict", "expected": "seed: [REDACTED:mnemonic]. hour: ok"},
     {"name": "a seed list keeps a terminal ellipsis (compat)", "input": "seed: pipe, ability, frown… hour: ok", "mode": "compat", "expected": "seed: [REDACTED:mnemonic]… hour: ok"},
-    {"name": "a seed list keeps a terminal ellipsis (strict)", "input": "seed: pipe, ability, frown… hour: ok", "mode": "strict", "expected": "seed: [REDACTED:mnemonic]… hour: ok"}
+    {"name": "a seed list keeps a terminal ellipsis (strict)", "input": "seed: pipe, ability, frown… hour: ok", "mode": "strict", "expected": "seed: [REDACTED:mnemonic]… hour: ok"},
+    {"name": "a hit that starts in a string and runs past its closing quote stays in the content (compat)", "input": "{\"a\":\"password=\\\"\",\"b\":[1]}", "mode": "compat", "expected": "{\"a\":\"password=\\\"\",\"b\":[1]}"},
+    {"name": "a hit that starts in a string and runs past its closing quote stays in the content (strict)", "input": "{\"a\":\"password=\\\"\",\"b\":[1]}", "mode": "strict", "expected": "{\"a\":\"password=\\\"\",\"b\":[1]}"},
+    {"name": "a hit that runs past the closing quote keeps the next member (compat)", "input": "{\"a\":\"password=\\\"abc\",\"b\":1}", "mode": "compat", "expected": "{\"a\":\"password=\\\"[REDACTED:generic-keyword]\",\"b\":1}"},
+    {"name": "a hit that runs past the closing quote keeps the next member (strict)", "input": "{\"a\":\"password=\\\"abc\",\"b\":1}", "mode": "strict", "expected": "{\"a\":\"password=\\\"[REDACTED:generic-keyword]\",\"b\":1}"},
+    {"name": "a strict header hit that runs past the closing quote keeps the next member (strict)", "input": "{\"a\":\"Proxy-Authorization: Custom hunter2\",\"b\":1}", "mode": "strict", "expected": "{\"a\":\"Proxy-Authorization: [REDACTED:auth-header]\",\"b\":1}"},
+    {"name": "a hit that starts outside a string and spans two JSON values replaces the document (strict)", "input": "[\"cookie= \",true]", "mode": "strict", "expected": "\"[REDACTED:error]\""}
   ]
 }

@@ -4,14 +4,14 @@
 
 ### Breaking
 
-- Text that is valid JSON as a whole stays valid JSON after redaction. The placeholder of a scalar is quoted when the top-level value is an object or array: `{"password":123456}` becomes `{"password":"[REDACTED:generic-keyword]"}`. A hit at the `{` or `[` of a value replaces that whole value (`{"auth":{"type":"bearer"},"ok":1}` becomes `{"auth":"[REDACTED:generic-keyword]","ok":1}`), a hit in part of a number replaces the whole number, and a hit that ends inside an escape covers the escape. `[REDACTED:error]` remains only when one hit spans two values.
+- Text that is valid JSON as a whole stays valid JSON after redaction. The placeholder of a scalar is quoted when the top-level value is an object or array: `{"password":123456}` becomes `{"password":"[REDACTED:generic-keyword]"}`. A hit at the `{` or `[` of a value replaces that whole value (`{"auth":{"type":"bearer"},"ok":1}` becomes `{"auth":"[REDACTED:generic-keyword]","ok":1}`), a hit in part of a number replaces the whole number, and a hit that ends inside an escape covers the escape. A hit that starts inside a string stays in that string's content, also when it runs past the closing quote. `[REDACTED:error]` remains only when one hit that starts outside a string spans two values.
 - A bare number as text, and a card number in a string leaf of the JSON walker, gets the plain placeholder without quotes: `4111111111111111` becomes `[REDACTED:card]`.
 - Mnemonic detection now runs in default TypeScript `compat` mode without `pii`. Before: `mnemonic: my wallet backup` stayed visible. After: `mnemonic: [REDACTED:mnemonic]`.
 
 ### Detection changes
 
 - Opt-in `pii` adds Luhn-checked cards starting with digits 2–6. Values immediately after `IMEI`, `ID` or `trace` stay visible.
-- Opt-in IBAN detection checks mod-97 and recognizes compact, space-grouped and hyphen-grouped values. Overlapping valid IBANs are masked together; recognized IBAN shapes no longer produce partial phone or card hits.
+- Opt-in IBAN detection checks mod-97 and recognizes compact, space-grouped and hyphen-grouped values. Overlapping valid IBANs are masked together, and a valid IBAN no longer produces partial phone or card hits. A value with an IBAN shape and a bad checksum is no IBAN: its digits keep the phone and card hits of 0.4.1.
 - Opt-in `phone` covers `00`-prefixed international numbers and German national formats. `ip` covers IPv6 zone IDs such as `fe80::1%en0` and now leaves the IPv4 wildcard bind address `0.0.0.0` visible.
 - Opt-in `otp` recognizes codes before or after their context, including multilingual labels, and excludes date-shaped values. The bare-code rule leaves `Invoice code: 482913`, `Order code: 482913`, and `HTTP error: Code: 482913` visible. The addressed-code rule still masks `HTTP error: Your code: 482913`.
 - Bare alphanumeric `Code:` requires at least two uppercase ASCII letters and two digits. Error and exception labels suppress it. Letters followed only by digits, such as `ERR43` and `ARM32`, stay visible.
