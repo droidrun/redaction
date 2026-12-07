@@ -43,10 +43,10 @@ described in [`SECURITY.md`](SECURITY.md).
   context-matrix or JSON-property failure that `spec/gaps.json` does not list (an entry names the case ids,
   the modes and the kinds of failure it covers), and on a gap that no longer fails. The context matrix
   (`tools/lib/contexts.ts`) puts every text vector into 12 wrappers (quotes, JSON string, escaped JSON, array
-  item, JSON value, `key=`, `key:`, YAML, CRLF, code fence); vectors longer than 20,000 units run unwrapped
-  only. The JSON property (`tools/lib/json-property.ts`)
-  redacts 2,000+ seeded JSON documents as text: the output must be valid JSON, never `[REDACTED:error]`, and
-  hold no planted secret. CI runs it as the `release-diff` job.
+  item, JSON value, `key=`, `key:`, YAML, CRLF, code fence); vectors longer than 20,000 units, and vectors
+  whose input is a JSON object or array, run unwrapped only (the JSON property covers the JSON shapes). The
+  JSON property (`tools/lib/json-property.ts`) redacts 2,000+ seeded JSON documents as text: the output must
+  be valid JSON, never `[REDACTED:error]`, and hold no planted secret. CI runs it as the `release-diff` job.
 
 ## Commands
 
@@ -82,8 +82,12 @@ Branch from `main`. CI must be green before review.
 - **The release gate is green** (`bun tools/release-diff.ts`). A behaviour change it reports is listed in
   `spec/changes/unreleased.json` (`class`, `mode`, `case`, and a one-sentence `reason` that goes into the
   CHANGELOG). A compat-mode change needs it, with or without `pii`; so does any leak, must-stay or unaligned
-  finding. An entry that matches nothing fails the run. The file names the release its entries were approved
-  against (`baseline`) and the gate ignores them once the last release is newer.
+  finding. An entry that matches nothing fails the run. A documented narrowing that makes text visible is a
+  `leak` entry with a narrow `case` (one case id, or `matrix:FILE:CASE:*`); the report lists those runs under
+  "now visible", and the CHANGELOG lists them under "Now visible". For a text that is a valid JSON document
+  the gate does not count JSON syntax (braces, commas, the quotes around a string) as hidden or shown. The
+  file names the release its entries were approved against (`baseline`) and the gate ignores them once the
+  last release is newer.
 - **Closing a gap deletes its entry** in `spec/gaps.json`. The gate fails when an entry no longer fails. A new
   miss that you decide to keep is a new entry tied to a bullet of SPEC section 15 "Known detection gaps".
 - **The release bump is its own pull request** (see [`RELEASING.md`](RELEASING.md)).

@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "approved output changes of the next release",
-  "description": "The output changes of the working tree against the last release that the release gate (tools/release-diff.ts) accepts. `baseline` is the release tag they were approved against: the gate applies the entries only to a run against that very release, and ignores them (with one line in the report) when the last release is newer. `case` is a case id in which `*` matches any run of characters. `mode` is the mode of the run, with or without `pii`; only compat runs need an approval. An entry that matches no finding of its class and mode is stale and fails the run. The bump PR copies the reasons into CHANGELOG.md and leaves the entries; the first PR after the tag empties them and sets the new baseline.",
+  "description": "The output changes of the working tree against the last release that the release gate (tools/release-diff.ts) accepts. `baseline` is the release tag they were approved against: the gate applies the entries only to a run against that very release, and ignores them (with one line in the report) when the last release is newer. `case` is a case id in which `*` matches any run of characters. A `leak` entry is a documented narrowing that makes text visible and needs a narrow `case`: an exact case id, or a `matrix:FILE:CASE:*` pattern whose first `*` comes after the vector file and the case name; the report lists these runs under \"now visible\" and the CHANGELOG under \"Now visible\". `mode` is the mode of the run, with or without `pii`; only compat runs need an approval. An entry that matches no finding of its class and mode is stale and fails the run. The bump PR copies the reasons into CHANGELOG.md and leaves the entries; the first PR after the tag empties them and sets the new baseline.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -47,6 +47,23 @@
           "reason": {
             "type": "string",
             "minLength": 1
+          }
+        },
+        "if": {
+          "properties": {
+            "class": {
+              "const": "leak"
+            }
+          },
+          "required": [
+            "class"
+          ]
+        },
+        "then": {
+          "properties": {
+            "case": {
+              "pattern": "^[^*]+$|^matrix:[^:*]+:[^*]+:"
+            }
           }
         }
       }

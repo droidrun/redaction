@@ -1237,7 +1237,12 @@ matrix (`tools/lib/contexts.ts`, each text vector inside 12 wrappers) and the JS
 through the last release and the working tree. Output changes of the working tree that are intended are listed in
 `changes/unreleased.json`, known misses of the matrix and the property in `gaps.json` (each tied to a bullet of section
 15, schemas in `schema/`). The matrix cases also run through the differential job in every language. Vectors
-longer than 20,000 units run unwrapped only.
+longer than 20,000 units run unwrapped only, and so do vectors whose input is a JSON object or array: wrapped,
+that text is only text, the JSON contract it tests does not apply, and the JSON property covers the JSON
+shapes. Units of the input that are JSON syntax (braces, brackets, commas, colons, white space and the quotes
+that delimit a string) are not counted as hidden or shown when the gate compares two outputs for a text that is
+a valid JSON document. A documented narrowing that makes text visible is listed in `changes/unreleased.json` as
+a `leak` entry with a narrow `case`.
 
 ## 15. Known portability risks
 

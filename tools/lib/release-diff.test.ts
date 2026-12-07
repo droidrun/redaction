@@ -7,6 +7,7 @@ import {
     alignText,
     alignValue,
     approvalScope,
+    broadLeakApprovals,
     classify,
     columnOf,
     judge,
@@ -241,4 +242,138 @@ test('a candidate that drops the suffix of the last release is relabelled', () =
         'password=[REDACTED:generic-keyword]',
     );
     expect(finding?.cls).toBe('relabelled');
+});
+
+test('syntax of a JSON document that the last release redacted is no leak', () => {
+    const input = '["password="]';
+    const finding = classify(input, '["password="[REDACTED:generic-keyword]', input);
+    expect(finding).toBeNull();
+});
+
+test('a range of the last release over the closing quote and brace is no leak', () => {
+    const input = '{"b":"password=\\"abc"}';
+    const baseline = '{"b":"password=\\"[REDACTED:generic-keyword]';
+    const candidate = '{"b":"password=\\"[REDACTED:generic-keyword]"}';
+    expect(classify(input, baseline, candidate)).toBeNull();
+});
+
+test('value text that the last release redacted and the candidate shows is still a leak', () => {
+    const input = '{"b":"password=\\"abc"}';
+    const baseline = '{"b":"password=\\"[REDACTED:generic-keyword]';
+    const candidate = '{"b":"password=\\"a[REDACTED:generic-keyword]"}';
+    expect(classify(input, baseline, candidate)?.cls).toBe('leak');
+});
+
+test('an escape counts as leaked only when the escaped character is uncovered', () => {
+    const input = '{"b":"x\\"y"}';
+    const baseline = '{"b":"x[REDACTED:k]"}';
+    const keepsChar = '{"b":"x\\[REDACTED:k]"}';
+    const showsChar = '{"b":"x\\"[REDACTED:k]"}';
+    expect(classify(input, baseline, keepsChar)).toBeNull();
+    expect(classify(input, baseline, showsChar)?.cls).toBe('leak');
+});
+
+test('syntax is no leak in a text that is no JSON document', () => {
+    const input = '["password=" tail]';
+    const finding = classify(input, '["password="[REDACTED:generic-keyword]', input);
+    expect(finding?.cls).toBe('leak');
+});
+
+test('the quotes around a placeholder for a number belong to the placeholder', () => {
+    const input = '{"password":123456789}';
+    const quoted = '{"password":"[REDACTED:generic-keyword]"}';
+    expect(alignText(input, quoted, true)).toEqual([{ start: 12, end: 21, label: K }]);
+    expect(alignText(input, quoted)).toBeNull();
+    expect(classify(input, `{"password":${K}}`, quoted)).toBeNull();
+    const relabelled = classify(input, '{"password":[REDACTED:old]}', quoted);
+    expect(relabelled?.cls).toBe('relabelled');
+});
+
+test('the quotes around a placeholder for a container belong to the placeholder', () => {
+    const input = '{"a":[1,2],"b":"keep"}';
+    const quoted = '{"a":"[REDACTED:x]","b":"keep"}';
+    expect(alignText(input, quoted, true)).toEqual([{ start: 5, end: 10, label: '[REDACTED:x]' }]);
+    expect(classify(input, input, quoted)?.cls).toBe('widened');
+});
+
+test('quotes around a placeholder are not absorbed for text that is no token', () => {
+    expect(alignText('{"a":"abc"}', '{"a":""[REDACTED:x]""}', true)).toBeNull();
+    expect(alignText('password=123', 'password="[REDACTED:x]"', true)).toBeNull();
+});
+
+test('an approved leak passes and is reported apart from the other changes', () => {
+    const run = found('leak', 'compat');
+    expect(judge([run], []).failing).toEqual([run]);
+    const judged = judge([run], [approve('leak', 'compat', 'case-1')]);
+    expect(judged.failing).toEqual([]);
+    expect(judged.approved).toEqual([run]);
+});
+
+test('every unit of an escape is value text on its own, the backslash is syntax', () => {
+    const input = '"password=\\u0041"';
+    const baseline = '"password=[REDACTED:k]"';
+    const digitsShown = '"password=[REDACTED:k]0041"';
+    const finding = classify(input, baseline, digitsShown);
+    expect(finding?.cls).toBe('leak');
+    expect(classify(input, digitsShown, baseline)?.cls).toBe('widened');
+    const keepsBackslash = classify(input, baseline, '"password=\\[REDACTED:k]"');
+    expect(keepsBackslash).toBeNull();
+});
+
+test('a leak approval with a star may stand for one vector case only', () => {
+    const entry = approve('leak', 'compat', 'matrix:keywords:feedback:*');
+    const ids = [
+        'matrix:keywords:feedback: token=Basic hunter2:plain:compat',
+        'matrix:keywords:feedback: token=Basic hunter2:yaml:compat',
+        'matrix:keywords:feedback: sessionid: hunter2:plain:compat',
+    ];
+    const problems = broadLeakApprovals([entry], ids);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('matrix:keywords:feedback: token=Basic hunter2');
+    expect(problems[0]).toContain('matrix:keywords:feedback: sessionid: hunter2');
+    const narrow = approve('leak', 'compat', 'matrix:keywords:feedback: token=Basic hunter2:*');
+    expect(broadLeakApprovals([narrow], ids)).toEqual([]);
+    expect(broadLeakApprovals([approve('widened', 'compat', 'matrix:*')], ids)).toEqual([]);
+    expect(broadLeakApprovals([approve('leak', 'compat', ids[0] as string)], ids)).toEqual([]);
+});
+
+test('an output that moves the keys of an object is unaligned', () => {
+    const input = { a: 1, b: 2 };
+    expect(classify(input, { a: 1, b: 2 }, { b: 2, a: 1 })?.cls).toBe('unaligned');
+    expect(classify(input, { b: 2, a: 1 }, { a: 1, b: 2 })?.cls).toBe('unaligned');
+});
+
+test('a replaced key keeps its place among the keys', () => {
+    const input = { first: 1, 'password=x': 2, last: 3 };
+    const inPlace = { first: 1, '[REDACTED:k]': 2, last: 3 };
+    const moved = { first: 1, last: 3, '[REDACTED:k]': 2 };
+    expect(classify(input, inPlace, inPlace)).toBeNull();
+    expect(classify(input, inPlace, moved)?.cls).toBe('unaligned');
+});
+
+test('a baseline range that ran out of its string over the next member is no leak beyond the string', () => {
+    const input = '{"a":"password=\\"abc","b":1}';
+    const baseline = '{"a":"password=\\"[REDACTED:generic-keyword]';
+    const clamped = '{"a":"password=\\"[REDACTED:generic-keyword]","b":1}';
+    expect(classify(input, baseline, clamped)).toBeNull();
+});
+
+test('the units of the starting string still count', () => {
+    const input = '{"a":"password=\\"abc","b":1}';
+    const baseline = '{"a":"password=\\"[REDACTED:generic-keyword]';
+    const showsValue = '{"a":"password=\\"abc[REDACTED:generic-keyword]';
+    expect(classify(input, baseline, showsValue)?.cls).toBe('leak');
+});
+
+test('a baseline range that ran out of a number is cut at the number', () => {
+    const input = '{"a":1,"b":"x"}';
+    const baseline = '{"a":[REDACTED:k]';
+    expect(classify(input, baseline, '{"a":[REDACTED:k],"b":"x"}')).toBeNull();
+    expect(classify(input, baseline, input)?.cls).toBe('leak');
+});
+
+test('a baseline range that starts between the values is not cut', () => {
+    const input = '{"a":1,"b":"x"}';
+    const baseline = '{"a":1[REDACTED:k]';
+    expect(classify(input, baseline, input)?.cls).toBe('leak');
 });

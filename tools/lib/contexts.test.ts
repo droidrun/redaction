@@ -108,3 +108,21 @@ test('the mode and the pii option of the vector are the case mode and option', (
     expect(first?.id).toBe('matrix:keywords:pw:plain:strict');
     expect(first?.opts).toEqual({ pii: true });
 });
+
+test('a vector that is a JSON object or array runs in the plain wrapper only', () => {
+    const redacted = '{"password":"[REDACTED:k]"}';
+    const object = vector({
+        input: '{"password":"hunter2xyz"}',
+        expected: { standard: redacted, full: redacted },
+    });
+    expect(matrixCases([object]).map((item) => item.wrapper)).toEqual(['plain']);
+    const kept = '["password=[REDACTED:k]"]';
+    const list = vector({ input: '["password=hunter2xyz"]', expected: { standard: kept, full: kept } });
+    expect(matrixCases([list]).map((item) => item.wrapper)).toEqual(['plain']);
+});
+
+test('a vector that is a JSON string or number is wrapped like any text', () => {
+    const redacted = '"password=[REDACTED:k]"';
+    const text = vector({ input: '"password=hunter2xyz"', expected: { standard: redacted, full: redacted } });
+    expect(matrixCases([text])).toHaveLength(12);
+});

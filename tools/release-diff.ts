@@ -30,6 +30,7 @@ import { readChecked } from './lib/json-files.ts';
 import { propertyCases, DEFAULT_SEED } from './lib/json-property.ts';
 import {
     approvalScope,
+    broadLeakApprovals,
     classify,
     clip,
     columnOf,
@@ -237,17 +238,22 @@ function failureOf(entry: Run, cand: Answer): Failure | null {
     return { id: item.id, check: kind, tier, mode, pii, ...failed };
 }
 
-function countFinding(outcome: Outcome, run: RunFinding): void {
+/** Counts a finding per class, column and rule, with two examples for each. */
+function addRows(rows: Map<string, RuleRow>, run: RunFinding): void {
     const column = columnOf(run.mode, run.pii);
-    outcome.tally[column][run.finding.cls] += 1;
     const rules = run.finding.rules.length > 0 ? run.finding.rules : ['(none)'];
     for (const rule of rules) {
         const key = `${run.finding.cls}|${column}|${rule}`;
-        const row = outcome.rows.get(key) ?? { count: 0, examples: [] };
+        const row = rows.get(key) ?? { count: 0, examples: [] };
         row.count += 1;
         if (row.examples.length < 2) row.examples.push(`${run.id}: ${run.finding.detail}`);
-        outcome.rows.set(key, row);
+        rows.set(key, row);
     }
+}
+
+function countFinding(outcome: Outcome, run: RunFinding): void {
+    outcome.tally[columnOf(run.mode, run.pii)][run.finding.cls] += 1;
+    addRows(outcome.rows, run);
 }
 
 function outcomeOf(runs: Run[], before: Map<string, Answer>, after: Map<string, Answer>): Outcome {
@@ -276,10 +282,10 @@ function printTally(tally: Tally): void {
     for (const row of rows) console.log(row.map((cell, i) => cell.padEnd(widths[i] as number)).join('  '));
 }
 
-function printRules(rows: Map<string, RuleRow>): void {
+function printRules(title: string, rows: Map<string, RuleRow>): void {
     const sorted = [...rows].sort((a, b) => b[1].count - a[1].count);
     if (sorted.length === 0) return;
-    console.log('\nchanged output per rule (class, mode, rule, runs, examples):');
+    console.log(`\n${title} (class, mode, rule, runs, examples):`);
     for (const [key, row] of sorted.slice(0, 40)) {
         const [cls, mode, rule] = key.split('|');
         console.log(`  ${cls} ${mode} ${rule} x${row.count}`);
@@ -348,14 +354,19 @@ async function main(): Promise<void> {
     const outcome = outcomeOf(runs, before, after);
     console.log('');
     printTally(outcome.tally);
-    printRules(outcome.rows);
+    printRules('changed output per rule', outcome.rows);
     const scope = approvalScope(changes.baseline, baseline);
     const approvals = scope === 'apply' ? changes.entries : [];
     const judged = judge(outcome.findings, approvals);
     const known = judgeGaps(outcome.failures, gaps.gaps);
     const failuresFile = argOf(args, '--failures');
     if (failuresFile !== undefined) writeFileSync(failuresFile, `${JSON.stringify(outcome.failures)}\n`);
-    console.log(`\napproved changes: ${judged.approved.length} runs`);
+    const visible = judged.approved.filter((run) => run.finding.cls === 'leak');
+    console.log(`\napproved changes: ${judged.approved.length - visible.length} runs`);
+    console.log(`now visible (approved leaks): ${visible.length} runs`);
+    const visibleRows = new Map<string, RuleRow>();
+    for (const run of visible) addRows(visibleRows, run);
+    printRules('now visible per rule', visibleRows);
     const ignored = `approvals are for ${changes.baseline}, baseline is ${baseline}`;
     if (scope === 'newer-baseline') console.log(`${ignored}: empty spec/changes/unreleased.json`);
     if (scope === 'other') console.log(`${ignored}: the approvals do not apply`);
@@ -366,6 +377,7 @@ async function main(): Promise<void> {
     if (unchecked) console.log('gap closure is not checked with --seed');
     const problems = [
         ...gapProblems(gaps.gaps, titles),
+        ...broadLeakApprovals(approvals, cases.map((item) => item.id)),
         ...listed(judged.failing.map(describe), show),
         ...judged.stale.map((entry) => `stale approval: ${entry.class} ${entry.mode} ${entry.case}`),
         ...listed(known.unknown.map(describeFailure), show),

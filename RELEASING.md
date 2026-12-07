@@ -5,8 +5,8 @@ entry in `python/uv.lock`) and the `Version` constant of `go/version.go`. CI che
 that they are equal (`tools/release-version --check`).
 
 1. **Bump PR.** On a branch from `main`: `tools/release-version X.Y.Z`, move the `reason` of every entry of
-   `spec/changes/unreleased.json` into the CHANGELOG entry of X.Y.Z (compat-mode changes under "Breaking"),
-   leave the entries and the file's `baseline` as they are, commit (`chore(redaction): release X.Y.Z`), open a
+   `spec/changes/unreleased.json` into the CHANGELOG entry of X.Y.Z (compat-mode changes under "Breaking",
+   `leak` entries under "Now visible"), leave the entries and the file's `baseline` as they are, commit (`chore(redaction): release X.Y.Z`), open a
    PR, get it reviewed and merged into `main`. Nothing else changes in that PR. Until the tag exists the release
    gate still compares with the previous release, and the entries still approve against it.
 2. **Tag.** Push the tag `vX.Y.Z` on the merge commit (`git tag vX.Y.Z <sha> && git push origin vX.Y.Z`). Only
