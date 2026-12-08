@@ -11,6 +11,13 @@
 - With `pii`, a compact national phone number after a phone label is masked: `phone: 4155550123`, `Tel. 030123456789`, `mobile=01512345678`, `call 4155550123` and `Handy: 015123456789` give `[REDACTED:phone]` for the number (7 to 15 digits). The same digits without a label (an epoch, `build 4155550123`, `id: 4155550123`) stay visible.
 - With `pii`, cards and IBANs grouped with nonbreaking spaces (U+00A0), narrow nonbreaking spaces (U+202F) or dots are masked whole, like space-grouped ones: `4111.1111.1111.1111`, `DE89\u00a03704\u00a00044\u00a00532\u00a00130\u00a000`. Groups separated by line breaks and `payment for order 4111111111111111` stay visible.
 - With `pii`, a card number followed or preceded by a further digit group is masked: `card 4111111111111111 1 USD`, `card 4111111111111111.1 USD` and `2 4111111111111111` keep the extra digits and mask the card. When a longer grouped candidate fails Luhn, its shorter parts cut at group separators are checked, longest first.
+- Opt-in `pii` adds `imei`: a 15-digit IMEI with a valid check digit (`490154203237518`, or grouped `49-015420-323751-8`), and 14 digits after an `IMEI` label. The card rule still skips a number right after `IMEI`; the new rule takes it (`IMEI: 490154203237518` becomes `IMEI: [REDACTED:imei]`).
+- Opt-in `pii` adds `mac`: six hexadecimal pairs separated by `:` or `-`, and the Cisco form `001a.2b3c.4d5e`. The all-zero and the broadcast address stay.
+- Opt-in `pii` adds `geo`: a latitude and longitude pair with at least four decimals each, in range (`52.520008, 13.404954`). A pair with fewer decimals stays.
+- Opt-in `pii` adds `address`: the value after a label (`address`, `street`, `Adresse`, `Anschrift`, `home address`, `shipping address`, `street address`, `billing address`) and `:` or `=`, up to the end of the line or the closing quote. `IP address:`, `MAC address:` and `email address:` are not labels of this rule.
+- Opt-in `pii` adds `dob`: a date after `DOB`, `date of birth`, `birthday`, `born on`, `Geburtsdatum` or `geb.` (`DOB: 1990-05-12`, `born on March 12, 1990`). A year alone and a date without a label stay.
+- Opt-in `pii` adds `ssn`: a US Social Security number `AAA-GG-SSSS` (area not 000, 666 or 9xx, group not 00, serial not 0000), and nine bare digits after an `SSN` label.
+- Nothing changes without `pii`.
 
 ## 0.5.0 (2026-12-07)
 

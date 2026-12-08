@@ -161,10 +161,16 @@ modes, also redacts, in prose and in JSON strings and keys:
 | `phone` | `+44 20 7946 0958`, `004915123456789`, `(415) 555-0123`, `030 12345678`, `0151 23456789` | `Request ID 1234567890`, `/devices/1234567890`, `2026-11-19 10:00:59`, `v0.3.0` |
 | `ip` | IPv4 (`192.0.2.123`), IPv6 (`2001:db8::1`, `fe80::1%en0`, `[fdab::cafe]:8080`); a port stays | `0.0.0.0:8080`, `version 1.2.3.4`, `android 14.0.0.1`, `999.1.1.1`, `std::vector` |
 | `otp` | `Your code: 4821`, `G-482913 is your Google verification code`, `Tu código de verificación es 482913`, `Code: AB12CD` | `error code 5000`, `exit code 1370`, `status code 404`, `see code: main.ts`, `port 8080` |
+| `imei` | `IMEI: 490154203237518`, `49-015420-323751-8` (15 digits, Luhn-valid), 14 digits after an `IMEI` label | Luhn-invalid 15-digit numbers, `build id 860123456789012`, `order 868329040578902` |
+| `mac` | `aa:bb:cc:dd:ee:ff`, `00-1A-2B-3C-4D-5E`, `001a.2b3c.4d5e` | `00:00:00:00:00:00`, `ff:ff:ff:ff:ff:ff`, `version 1.2.3.4.5.6` |
+| `geo` | `52.520008, 13.404954` (latitude, longitude, at least four decimals each) | `52.5, 13.4`, `52.520008, 13.40`, `91.123456, 10.123456` |
+| `address` | the value after `address:`, `street:`, `Adresse:`, `Anschrift:`, `home address:`, `shipping address:` to the end of the line or the closing quote | `address on file`, `IP address: …`, `email address: …` (those are `ip` and `email`) |
+| `dob` | a date after `DOB`, `date of birth`, `birthday`, `born on`, `Geburtsdatum`, `geb.` (`DOB: 1990-05-12`) | `born in 1990`, `released on 2026-12-08`, `birthday party 12.03.1990` |
+| `ssn` | `123-45-6789` (area not 000, 666, 9xx), nine digits after `SSN` | `666-12-3456`, `order 123-45-6789`, nine bare digits |
 
 The placeholders use the rule ids in the table (for example, `[REDACTED:iban]`). With the option a text of any
-length is scanned (`a@b.xx`). Rules and limits (names, addresses, IDN emails, URL-encoded values and prose secrets such as
-`password hunter2` are not detected) are in [`../spec/SPEC.md`](../spec/SPEC.md) sections 4.19 to 4.24 and 15.
+length is scanned (`a@b.xx`). Rules and limits (names, addresses without a label, IDN emails, URL-encoded values and prose secrets such as
+`password hunter2` are not detected) are in [`../spec/SPEC.md`](../spec/SPEC.md) sections 4.19 to 4.24, 4.26 to 4.31 and 15.
 `restoreRedacted` maps back keys redacted with the option.
 
 ### Sync API
