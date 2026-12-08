@@ -318,6 +318,62 @@
       ],
       "section15": "Quoting added by the surrounding text",
       "note": "Quoting added by the surrounding text: in compat a mnemonic value that starts with an escaped quote stays visible."
+    },
+    {
+      "id": "matrix-quoting-structured-next-line-object",
+      "check": "matrix",
+      "match": "matrix:keywords:structured: next-line object, truncated JSON*",
+      "modes": [
+        "strict",
+        "pii"
+      ],
+      "kinds": [
+        "secret-visible"
+      ],
+      "section15": "Quoting added by the surrounding text",
+      "note": "Quoting added by the surrounding text: a value on the line after a quoted key is read only behind a real line break; in a JSON string, an escaped string or an array item the break is the two characters `\\n`, so `{\\\"token\\\":\\\\n {\\\"value\\\": \\\"hunter2\\\"` stays visible."
+    },
+    {
+      "id": "matrix-quoting-structured-triple-double",
+      "check": "matrix",
+      "match": "matrix:keywords:structured: triple double quotes*",
+      "modes": [
+        "strict",
+        "pii"
+      ],
+      "kinds": [
+        "secret-visible"
+      ],
+      "section15": "Quoting added by the surrounding text",
+      "note": "Quoting added by the surrounding text: a triple-quoted string inside other double quotes, or inside a JSON string, loses its triple quote, so the lines between stay visible."
+    },
+    {
+      "id": "matrix-quoting-structured-triple-single",
+      "check": "matrix",
+      "match": "matrix:keywords:structured: triple single quotes*",
+      "modes": [
+        "strict",
+        "pii"
+      ],
+      "kinds": [
+        "secret-visible"
+      ],
+      "section15": "Quoting added by the surrounding text",
+      "note": "Quoting added by the surrounding text: a triple-quoted string inside other single quotes loses its triple quote, so the lines between stay visible."
+    },
+    {
+      "id": "matrix-quoting-structured-triple-open",
+      "check": "matrix",
+      "match": "matrix:keywords:structured: unterminated triple quotes*",
+      "modes": [
+        "strict",
+        "pii"
+      ],
+      "kinds": [
+        "secret-visible"
+      ],
+      "section15": "Quoting added by the surrounding text",
+      "note": "Quoting added by the surrounding text: an unterminated triple quote inside other quotes or a JSON string is read as one quote, so the line after it stays visible."
     }
   ]
 }

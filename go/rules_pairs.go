@@ -124,7 +124,7 @@ func (q *quotedPairs) scan(t *text) []span {
 		layers := loc[3] - loc[2]
 		quote := t.units[loc[4]]
 		limit := min(t.length(), valueStart+q.valueLimit)
-		closeAt := closingQuote(t.units, valueStart, quote, layers, limit)
+		closeAt := closingQuote(t.units, valueStart, quote, layers, limit, false)
 		if closeAt < 0 {
 			found = append(found, span{valueStart, t.length()})
 			break

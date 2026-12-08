@@ -616,7 +616,9 @@ redacted. Fields: `label` (a pattern that starts at the separator `=>`, `:=`, `:
 not start a new line (macro `HSPACE`) and an optional quote of the value: capture 1 = the escape backslashes before the
 opening quote, capture 2 = the opening quote; 1 and 2 take part together or not at all), `valueLimit` (1024),
 `plainChar`, `escapeStop`, `identChar`, `labelLookback`, `keyChar`, `keyMax` (64), `gapClass`, `quoteChar`, `digitClass`,
-`standInMinLength` (2), `keptMaxLength` (64), `schemeWords`, `schemeKeys`. The text form of the JSON key
+`standInMinLength` (2), `keptMaxLength` (64), `schemeWords`, `schemeKeys`, `openChar` (`{` `[`), `closeChar`
+(`}` `]`), `blockChar` (`|` `>`), `markChar` (`+` `-` and digits), `breakChar` (U+000A, U+000D, U+2028, U+2029),
+`indentChar` (the `HSPACE` set). The text form of the JSON key
 rule of section 6: a pair `key: value` whose key the **same verdict** (`keyVerdict`, section 6) calls secret, so one list
 of key names serves JSON keys and text. The key is found by looking back from the separator (step 1), so no pattern scans
 an identifier at every start of the text. The kept words, the stand-ins and the number rule below are what lets short
@@ -625,23 +627,64 @@ values be redacted without redacting ordinary prose.
 Scan `label` from position 0. For each match `m` (start `ms`, end `from`):
 
 1. **Key.** Let `e` be `ms` minus the length of the maximal run of `gapClass` units that ends at `ms`. When the unit before
-   `e` is in `quoteChar`, move `e` back over it and then over every `\` unit before it (an escaped quote, any number of
-   times). The key is the run of at most `keyMax` units of `keyChar` that ends at `e` (the units nearest to `e`; a longer
+   `e` is `]` and the unit before that is in `quoteChar`, move `e` back over the `]` (a quoted subscript:
+   `config['password'] = 'x'`). When the unit before `e` is in `quoteChar`, move `e` back over it and then over every `\`
+   unit before it (an escaped quote, any number of times); the key is then **quoted**. The key is the run of at most `keyMax` units of `keyChar` that ends at `e` (the units nearest to `e`; a longer
    run gives its last `keyMax` units); with an empty run there is no key: no range, the search continues at `from`.
    `verdict = keyVerdict(key)`. When it is `none`: no range; the search continues at `from` (a pair inside the value,
    `a=password=x`, is still found).
-2. **Value.** It is **quoted** when capture 2 took part. It ends at the closing quote found as in 4.7 step 1 (`layers` =
-   the length of capture 1, `valueLimit`). With no closing quote (unterminated, or longer than `valueLimit`, multi-line
-   ones included) it fails closed whatever the value is, a kept word included (`password="Bearer`): the range
-   `[from, length)` is output unless it is empty or an `isPlaceholderValue`, and **the scan of this rule stops**. An
-   unquoted value is the guarded run (5.1) of `plainChar` / `escapeStop` from `from`, unbounded; since the spaces of
-   `label` are `HSPACE`, it never starts after a line break (`secrets:\n  api_key: x` has no value under `secrets`). An
-   empty run gives no range and the search restarts at `ms + 1`. The range of an unquoted value is cut at the next `&` when
-   its label is inside a URL query (`labelStart` 5.2 from the start of the key, `trimQueryValue` 5.3). **The end of a run
-   is the same from every start inside it**, and so is the next `&`, so an implementation measures a run once and
-   remembers the next `&` (a text of many pairs inside one long run, such as `?token=` repeated, is then linear); a run measured again at every pair is
-   quadratic and not conforming.
-3. **Kept.** A value of at most `keptMaxLength` units is **kept** (no range, the search continues at `from`) when it is
+2. **Value.** The value starts at `from`, unless step 2a moves it. Which of the five shapes it has is decided in this
+   order; `covered` is the end of the last bracketed value or block scalar output (0 at the start), and a bracket or a
+   block header that starts before `covered` is read as an unquoted value (2e), so nested openers cost nothing.
+   a. **Next line.** When capture 2 did not take part, the key is quoted, the separator is a `:` that is not followed by
+      `=` (the label did not match `:=`) and the unit at `from` is in `breakChar`, let `n` be the end of the run of
+      `gapClass` units from `from`. When the unit at `n` is in `quoteChar`, the value is quoted from `n + 1` (that unit
+      is its quote and `layers` is 0). When it is in `openChar`, the value starts at `n`. Otherwise nothing changes.
+      So `{"token":\n "abc"` and `{"token":\n {"value": "hunter2"}}` have values, `secrets:\n  api_key: x` still has none
+      under `secrets`, and a key without quotes (`token:\n "abc"`, YAML) never reads from the next line.
+   b. **Quoted.** The value is quoted when capture 2 took part or step 2a found a quote. When `layers` is 0 and the
+      units at `from` and `from + 1` are both the quote, it is a **triple-quoted** string: it ends at the first run of
+      three quote units that starts at or after `from + 2` and before `from + valueLimit`, and its range starts at
+      `from + 2` (`token = """\nsecret\n"""` hides the lines between). Otherwise it ends at the closing quote found as in
+      4.7 step 1 (`layers` = the length of capture 1, `valueLimit`), with one addition: when `layers` is 0 and the unit
+      before the quote is not a `\`, a quote that is immediately followed by the same quote belongs to the value (SQL and
+      CSV doubled quotes: `password: 'it''s secret'` is one value, `it''s secret`) and the search goes on after the second
+      one. A doubled quote never vetoes a hit the plain rule made: when the value with its doubled quotes is not
+      redacted by step 3 (`token="abc""_here"` reads `abc""_here`, a stand-in) but the value up to the first closing
+      quote is, that shorter range is output and the search goes on as for it. With no closing quote (unterminated, or longer than `valueLimit`, multi-line ones included) the value fails
+      closed whatever it is, a kept word included (`password="Bearer`): the range `[start, length)` is output unless it
+      is empty or an `isPlaceholderValue`, and **the scan of this rule stops** (`start` is `from + 2` for a triple
+      quote).
+   c. **Bracketed.** The value is not quoted, the unit at `from` is in `openChar` and `from >= covered`. Let `d` be 0
+      and scan from `from` to `from + valueLimit` (exclusive): a `"` outside a string opens a string, a `"` inside one
+      closes it, a `\` inside a string skips the unit after it, a `openChar` unit outside a string makes `d` one
+      larger, a `closeChar` unit outside a string makes it one smaller; the value ends after the unit that makes `d`
+      0 (`{"a": ["b"]}`, `[x,hunter2]`). Brackets of different kinds are not matched with each other. The range is
+      `[from, max(end, r))`, where `r` is the end of the unquoted run of 2e from the same start (so everything the plain
+      run took stays inside, `[REDACTED]=x` included). `covered` becomes the end of the range. A bracket or string
+      that is not closed before the limit (an unclosed `token=[`, or a close beyond `valueLimit`) ends at the end of
+      its line instead: `end` is the first `breakChar` unit at or after `from`, or the end of the text, and the range is
+      `[from, max(end, r))`, never less than the plain run. The scan goes on after the range, so later lines are
+      read normally (`token=[` followed by 3,000 log lines masks the first line only).
+   d. **Block scalar.** The value is not quoted, the separator is a `:` that is not followed by `=`, `from >= covered`,
+      and the unit at `from` is in `blockChar`. The **header** is that unit, at most two units of `markChar`, then any
+      `indentChar` units, then a unit in `breakChar` (YAML `|`, `>`, `|-`, `>+`, `|2`); with another header there is no
+      block scalar and 2e applies. The **key indent** is the number of `indentChar` units at the start of the line that
+      holds the key (from the unit after the last `breakChar` unit before the key to the first other unit). The lines
+      after the header are read in order: a line with no unit but `indentChar` units is blank and belongs to the block; a
+      line with more leading `indentChar` units than the key indent is a block line (its end is the unit before the
+      next `breakChar` unit or the end of the text); any other line ends the block. The value ends at the end of the
+      last block line that is not blank; with none there is no block scalar and 2e applies. The range is `[from, end)`,
+      so the header unit is hidden too, the indentation of the lines stays hidden with them, and the next line that is
+      less indented (`next: kept`) stays. `covered` becomes `end`.
+   e. **Unquoted.** The guarded run (5.1) of `plainChar` / `escapeStop` from `from`, unbounded; since the spaces of
+      `label` are `HSPACE`, it never starts after a line break (`secrets:\n  api_key: x` has no value under `secrets`). An
+      empty run gives no range and the search restarts at `ms + 1`. The range of an unquoted value is cut at the next `&`
+      when its label is inside a URL query (`labelStart` 5.2 from the start of the key, `trimQueryValue` 5.3). **The end
+      of a run is the same from every start inside it**, and so is the next `&`, so an implementation measures a run once
+      and remembers the next `&` (a text of many pairs inside one long run, such as `?token=` repeated, is then linear); a
+      run measured again at every pair is quadratic and not conforming. The cut at `&` also applies to the run of 2c.
+3. **Kept.** A value of at most `keptMaxLength` units that is not bracketed (2c) is **kept** (no range, the search continues at `from`) when it is
    empty, an `isPlaceholderValue`, a **stand-in** (`isTrivialValue` or `isDocPlaceholder`, 5.5; `isTrivialValue` counts
    only for a value of at least `standInMinLength` units, so a single `x` or `*` is a value), a **status word**
    (`lower(trim(value))` is in `rules.json`'s shared `statusWords`: `expired`, `required`, `failed`, `missing`, `invalid`, `true`, `false`,
@@ -653,9 +696,15 @@ Scan `label` from position 0. For each match `m` (start `ms`, end `from`):
    changes nothing the old rules do: the quoted and unquoted pair rules still redact `password: required`.
    A `string` verdict is a plural or a count word (`tokens`, `max_tokens`), an `any` verdict is a singular key
    (`password`, `token`, `otp`, `DB_PASS`, `signing_key`).
-4. Otherwise output the range. After a quoted value the search restarts at the closing quote; after an unquoted value
-   at `from`, the start of the value, so that a pair inside the value (`auth: password: hunter2`, `Cookie: secret="x"`)
-   is found too: its own range is inside or next to the outer one and the merge unions them.
+4. Otherwise output the range. After a quoted value the search restarts at the closing quote; after an unquoted value,
+   a bracketed value or a block scalar at `from`, the start of the value, so that a pair inside the value
+   (`auth: password: hunter2`, `Cookie: secret="x"`) is found too: its own range is inside or next to the outer one and
+   the merge unions them. Three quoted shapes restart earlier so that a pair inside them is found as before: a
+   triple-quoted string and a value read from the next line restart at `from` of step 2 (the end of the label), and a
+   value that the doubled-quote rule made longer restarts at the closing quote the rule without it would have found.
+   Every range of a bracketed value, block scalar, triple quote or doubled quote contains the range the old shape of
+   the value (the plain run, or the quoted value up to its first closing quote) had, so none of these shapes can show
+   a unit that an earlier version of `key-pairs` hid.
 
 Localized password names (section 6) are recognized by strict `key-pairs`. Locate the key as above using
 `keyChar`, which includes the supported Latin/Cyrillic characters and combining marks. Try the alias lookup only
@@ -1691,22 +1740,31 @@ that expects the miss, so closing one later changes no existing vector.
   (`cGFzc3dvcmQ9aHVudGVyMg==`) is not decoded.
 - **Bearer credentials** may stop at an escaped quote (`Bearer "abc\"def"`), or look like a kept prose word
   (`Authorization: Bearer tokens`).
-- **Structured or multiword values in text** can remain partly or wholly visible. Examples: nested objects
-  (`{"token": {"value": "hunter2"}}`, `token := {"value": "hunter2"}`, `token => {"value": "hunter2"}`), arrays
-  (`password=[x,hunter2] tail`), and values starting on the next line (`{"token":\n {"value": "hunter2"}}`,
-  `{"token":\n "abc"}`, `{"password":\n "x"}`, `{"sessionid":\n "hunter2"}`, where `\n` represents a line break).
-  SQL-style doubled quotes (`password: 'it''s secret'`, `client.auth='it''s hunter2'`) and unquoted multiword passwords
-  (`DB_PASSWORD: correct horse battery staple`, `password=correct horse battery staple`) can also leave a visible suffix.
-  `token = """` followed by a value and closing triple quotes on other lines is not interpreted. Redact parsed JSON for structured data.
-  When the whole text is valid JSON, a hit at the `{` or `[` of a value replaces that whole value (9.1), so
-  `{"token": {"value": "hunter2"}}` becomes `{"token": "[REDACTED:generic-keyword]"}` in `strict`.
+- **Structured or multiword values in text** can remain partly or wholly visible. `strict` (4.18) masks a bracketed
+  value (`token := {"value": "hunter2"}`, `password=[x,hunter2] tail`), a value on the line after a quoted key
+  (`{"token":\n "abc"`, `{"token":\n {"value": "hunter2"}}`), SQL and CSV doubled quotes (`password: 'it''s secret'`), a
+  YAML block scalar (`password: |` and its indented lines) and a triple-quoted string whole. What stays: an unquoted
+  multiword value (`DB_PASSWORD: correct horse battery staple`, `password=correct horse battery staple`) is masked up to
+  its first space only; no rule that leaves ordinary trailing prose alone was found (decided 2026-12-08). A bracketed
+  value is read only up to `valueLimit` and with double-quoted strings (`{'a': '}'}` ends at the first `}`); a block
+  scalar needs `:` as separator and a header that ends its line; a value on the next line is read only for a quoted
+  key and `:`, so `{"sessionid":\n "hunter2"}` (`sessionid` is no key name of section 6) and YAML `token:\n  "abc"` stay visible. `compat`
+  masks none of this beyond what it did. Redact parsed JSON for structured data. When the whole text is valid JSON, a hit
+  at the `{` or `[` of a value replaces that whole value (9.1), so `{"token": {"value": "hunter2"}}` becomes
+  `{"token": "[REDACTED:generic-keyword]"}` in `strict`.
+- **Structured values, known gaps** (4.18, not fixed here): a triple-quoted string with an escaped triple delimiter
+  (`token = """a\"""hunter2""" tail`) ends at the escaped one and leaves the rest visible; a bracketed value
+  reads only double-quoted strings, so a single-quoted string that holds a bracket (`password=['a]', 'hunter2'] tail`)
+  ends early and leaves the rest visible; a YAML block scalar header followed by a comment (`password: | # note`) has no
+  block scalar and masks the header word only; a block scalar in a YAML list item
+  (`- password: |` followed by `  description: stays`) takes the sibling fields at the key's indent plus two as lines
+  of the block, so they are masked too.
 - **Key verdicts in text** (4.18) are those of JSON keys, so a design token such as `spacing_token: 16px` is redacted in
   `strict`, as `{"spacing_token": "16px"}` is in JSON.
 - **Known over-redactions** (kept on purpose, not fixed here): `git@github.com:org/repo` is an email; `offset +10000000` is
   a phone number (a `+` and 8 digits); the Bearer credential of `strict` takes everything up to whitespace or a quote, so
   `Bearer abc)` takes the parenthesis.
-- **Known misses** (also not fixed here): `config['password'] = 'x'` (the key is in quotes and brackets); a YAML block scalar (`password: |` and
-  the indented lines after it); an unseparated number such as `4155550123` without a phone label; the version word
+- **Known misses** (also not fixed here): an unseparated number such as `4155550123` without a phone label; the version word
   list of 4.21 is not exhaustive (`ios: 10.0.0.1` with a colon is kept, `release 1.2.3.4` is not).
 - **Template values**: `password="{hunter2}"` is redacted up to the closing brace (`{hunter2`), as in 0.3.0: the unquoted
   pair rule stops at a brace, and the quoted `{hunter2}` alone would be a stand-in (5.5).
@@ -1729,3 +1787,6 @@ that expects the miss, so closing one later changes no existing vector.
   The exact localized password names of section 6 are not read after an opening single quote (`'Passwort=geheim123'`) or
   between escaped quotes (`{\"passwort\":\"geheim123\"}` inside a string), and a seed phrase under a key in escaped quotes
   (`{\"seed\":abandon ability able about}` inside a string) stays visible in both modes.
+  The structured shapes of 4.18 lose their opener the same way: a triple-quoted string inside other quotes or a JSON
+  string, and a value on the line after a key inside a JSON string (the break is the two characters `\n`), stay visible
+  in `strict`.
