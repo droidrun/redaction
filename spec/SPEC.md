@@ -917,47 +917,58 @@ A 15-digit number that fails Luhn, a 13- or 16-digit number and a 14-digit numbe
 
 The standard is IEEE 802 (EUI-48) in its textual forms: six pairs of hexadecimal digits separated by one kind of
 separator, `:` or `-` (`aa:bb:cc:dd:ee:ff`, `00-1A-2B-3C-4D-5E`), and the Cisco form of three groups of four digits
-separated by `.` (`001a.2b3c.4d5e`). Digits are hexadecimal in either case. The match is between word boundaries with
-`numericEdges: run`, and the word before it is not `version` or `build`. The check `mac` (5.9) rejects the all-zero
-address and the all-`f` broadcast address (`00:00:00:00:00:00`, `FF-FF-FF-FF-FF-FF`, `ffff.ffff.ffff`). Only the
-address is masked. Six groups with `:` are not an IPv6 address (4.21), so `ip` does not claim them. A longer chain
-(`aa:bb:cc:dd:ee:ff:00:11`, EUI-64) masks its first six pairs; a match that a space, hyphen or dot and a digit follow
-is no match (`numericEdges: run`, 5.9).
+separated by `.` (`001a.2b3c.4d5e`). Digits are hexadecimal in either case. The pattern reads a whole chain between
+word boundaries: pairs separated by `:` (or by `-`), at least six, or groups of four separated by `.`, at least three.
+The check `mac` (5.9) accepts the chain only when it holds exactly 12 hexadecimal digits and rejects the all-zero and
+the all-`f` broadcast address (`00:00:00:00:00:00`, `FF-FF-FF-FF-FF-FF`, `ffff.ffff.ffff`). A longer chain
+(`aa:bb:cc:dd:ee:ff:00`, EUI-64, a 16-pair fingerprint, `001a.2b3c.4d5e.6f70`) is no MAC address and stays whole.
+The word before the match is not `version` or `build`. Only the address is masked, and a number column after it does
+not matter (`bssid aa:bb:cc:dd:ee:ff 2412 -55`). Six groups with `:` are not an IPv6 address (4.21), so `ip` does not
+claim them.
 
 ### 4.28 `geo`
 
 The standard is ISO 6709 decimal degrees. One match is a latitude and a longitude, each an optional `-`, an integer
-part, `.` and 4 to 15 decimals, separated by `,` with up to two spaces or tabs on either side. The latitude is 0 to 89
-(`-89`) with any decimals, or exactly `90.` followed by zeros only; the longitude is 0 to 179 with any decimals, or
-exactly `180.` followed by zeros only. The sign of the extremes is optional. The range is the whole pair. The unit
-before the match is not in `[0-9A-Za-z_.]` and the unit after it is not in `[0-9A-Za-z_]` (`ignoreBeforeClass`,
-`ignoreAfterClass`, 4.1). A pair with fewer than four decimals on either side (`52.5, 13.4`, `52.520008, 13.40`) and a
-value out of range (`91.123456, 10.123456`) stay. There is no label, so any such pair in prose, a CSV row or a number
-list is masked.
+part, `.` and at least 4 decimals, separated by `,` with up to two spaces or tabs on either side. The latitude is 0 to
+89 (`-89`) with any decimals, or exactly `90.` followed by zeros only; the longitude is 0 to 179 with any decimals, or
+exactly `180.` followed by zeros only. At least one of the two values has an integer part of 1 or more (or is an
+extreme): `0.5000, 0.2500` (a tap position, a ratio) stays, `-0.1870, 5.6037` and `5.6037, -0.1870` match. The sign of
+the extremes is optional. The range is the whole pair. The unit before the match is not in `[0-9A-Za-z_.]` and the
+unit after it is not in `[0-9A-Za-z_]` (`ignoreBeforeClass`, `ignoreAfterClass`, 4.1). A pair with fewer than four
+decimals on either side (`52.5, 13.4`, `52.520008, 13.40`) and a value out of range (`91.123456, 10.123456`) stay.
+There is no label, so any such pair in prose, a CSV row or a number list is masked.
 
 ### 4.29 `address`
 
-A postal address is masked only after a label; free-form addresses are out of scope. Three `regex` entries share the
+A postal address is masked only after a label; free-form addresses are out of scope. Five `regex` entries share the
 head and differ in the quote of the value. The head is a word boundary, a label, an optional quote (with backslashes
 before it), up to three spaces or tabs, `:` or `=`, and up to three spaces or tabs. Labels are `address`, `street`,
 `Adresse`, `Anschrift`, `home address`, `shipping address`, `street address` and `billing address`, either case of
 the ASCII letters; the words of a two-word label are joined by one space, `_` or `-` (`home_address`). The word before
-the label is not `ip`, `mac`, `email`, `mail`, `wallet`, `web`, `url` or `bitcoin` (`ignoreAfterWords`, gap space or
-tab, 4.1): `IP address: 192.0.2.123` and `email address: bob@example.org` are no postal addresses. `ip_address` has no
-word boundary before `address` and is not a label.
+the label is read with the gap `[ \t_-]` (`afterGapClass`, 4.1), so `mac-address`, `ip_address` and `email address` have
+the word `mac`, `ip` and `email`. When that word is `ip`, `bind`, `server`, `listen`, `host`, `remote`, `local`, `mac`,
+`email`, `mail` (of `e-mail`), `wallet`, `memory` or `base`, the rule does not fire (`ignoreAfterWords`): those values
+are no postal addresses, and what they hold is masked by its own rule (`ip`, `email`) or stays (`server address:
+0.0.0.0`, `mac-address: 00:00:00:00:00:00`). A label glued to a word (`ipaddress`) has no word boundary and is not a
+label.
 
-The value is capture group 1, 1 to 200 units, and not a placeholder (`dropPlaceholder`). A line ends at CR, LF, U+2028
-or U+2029.
+The value is capture group 1, not a placeholder (`dropPlaceholder`), with no length limit. A line ends at CR, LF,
+U+2028 or U+2029. The value runs to its terminator:
 
-1. **Double-quoted** (the head, any run of backslashes, `"`): the units up to the next `"`, backslash or line end.
-2. **Single-quoted** (the same with `'`): the units up to the next `'`, backslash or line end.
-3. **Unquoted**: the first unit is not a quote, backslash, space, tab or line end; then at most 199 units that are not
-   `"`, a backslash or a line end. An apostrophe belongs to the value, and the value runs to the end of the line.
+1. **Double-quoted**, opener `"`: one or more units that are not `"`, a backslash or a line end, or a backslash and the
+   unit after it (an escaped quote stays inside), up to the closing unescaped `"` or the end of the line. An opener
+   preceded by backslashes (the escaped quotes of a JSON string) ends at the next backslash-quote instead: a backslash
+   and any unit but `"` belong to the value.
+2. **Single-quoted**: the same with `'`.
+3. **Unquoted**: the first unit is not a quote, backslash, space, tab or line end; the value runs to the end of the
+   line (apostrophes and quotes belong to it).
 
-So `address: 12 Main St, Springfield` masks to the end of the line, and `{"address": "5 O'Connell St", "city": "x"}`
-stops at the closing quote. The rule over-redacts by design where the label is a programming word
-(`address: 0x7ffe0000`, `listen address=localhost:8080`). Where `email` or `ip` finds a range that starts at the same
-unit, the earlier rule keeps the id and the union is masked.
+An unterminated quote masks to the end of the line. All patterns are linear (a unit is read once). So
+`address: 12 Main St, Springfield` masks to the end of the line, `{"address": "5 O'Connell St", "city": "x"}` stops at
+the closing quote and `address: "5 \"Rose\" Street"` keeps the escaped quotes inside. A seed phrase after the label is
+masked whole as `address` (the mnemonic scan treats the address range as a boundary, 4.25). The rule over-redacts by
+design where the label is a programming word not in the list (`address: 0x7ffe0000` after `entry`). Where `email` or
+`ip` finds a range that starts at the same unit, the earlier rule keeps the id and the union is masked.
 
 ### 4.30 `dob`
 
@@ -1112,7 +1123,7 @@ digits (so `:::` or a leading single colon is false); true when the groups of bo
 
 - `luhn`: remove spaces and hyphens. Starting at the rightmost digit, add each digit, doubling every second
   digit and subtracting 9 from doubles over 9. The sum must be divisible by 10.
-- `mac`: remove `:`, `-` and `.`. Reject the candidate when what is left is all `0` or all `f` or `F`.
+- `mac`: remove `:`, `-` and `.`. Accept the candidate when 12 digits are left and they are not all `0` and not all `f` or `F`.
 - `otp-alphanumeric`: an uppercase alphanumeric candidate contains at least two ASCII letters and two ASCII digits, and does not match `^[A-Za-z]{2,}[0-9]+$`.
 - `numericEdges: run`: before the **range**, reject a preceding `+`, `-`, or `.`, or a single ASCII space with
   an ASCII digit before it. After the range, reject any one of space, hyphen or dot followed immediately by a digit.
@@ -1613,11 +1624,11 @@ that expects the miss, so closing one later changes no existing vector.
 - **Email local parts** longer than 64 units: the match starts 64 units before the `@`; what stands before is left.
 - **New PII classes** (4.26 to 4.31): an IMEI with the label but a failing Luhn digit, an IMEI of 16 digits (IMEISV) and a
   grouped 14-digit IMEI are not found; a bare Luhn-valid IMEI with a leading digit 2 to 6 is `card` (the card rule is
-  earlier). EUI-64 addresses (eight pairs) lose only their first six pairs. A coordinate pair needs four decimals on both
+  earlier). EUI-64 addresses (eight pairs) and longer hex chains stay visible. A coordinate pair needs four decimals on both
   sides: `lat: 52.5200` and `lon: 13.4049` as separate fields, and `52°31′N`, stay, and in a text
   that is valid JSON as a whole, a pair written as two numbers (`[52.520008, 13.404954]`) reaches into a second value and
   gives `"[REDACTED:error]"` (9.1): redact the parsed value or write the pair as a string. An `address` value runs to the
-  end of the line or the closing quote, so what follows on that line goes with it, and a label that is not in the list
+  end of the line or the closing quote, so what follows on that line goes with it, a pair of numbers with an integer part of 0 on both sides (`0.5000, 0.2500`) is no coordinate, and a label that is not in the list
   (`location:`, `residence:`, `Wohnort:`) is not read. A date of birth needs a label and a four-digit year with a day and
   a month; two-digit years, compact dates and month names other than English stay. A Social Security number with spaces
   or without the dashes and the label stays, and so does one after `order`, `invoice`, `version`, `build`, `timestamp`,
