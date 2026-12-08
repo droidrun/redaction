@@ -132,7 +132,7 @@ def _ordinary_end(text: str, start: int, limit: int, label: re.Pattern[str]) -> 
 
 
 def _bip39_run(text: str, start: int, limit: int, cap: int) -> tuple[int, int]:
-    """Count BIP39 words from `start` (space/tab separated) up to `cap + 1`: the count and the end."""
+    """Count BIP39 words from `start` (space/tab separated), at most `cap + 1`: the count and the end."""
     at = end = start
     count = 0
     while at < limit and count <= cap:
@@ -147,23 +147,23 @@ def _bip39_run(text: str, start: int, limit: int, cap: int) -> tuple[int, int]:
     return count, end
 
 
-def _sentence_end(text: str, start: int, limit: int, counts: frozenset[int]) -> int:
-    """End of a supported-length BIP39 run that ends a sentence, or -1 (SPEC 4.25)."""
-    count, end = _bip39_run(text, start, limit, max(counts))
-    mark = text[end] if end < limit else ""
-    if count not in counts or not mark or mark not in ".!?":
-        return -1
-    after = run_end(_SPACE, text, end + 1, limit - end - 1)
+def _ends_sentence(text: str, mark: int, limit: int) -> bool:
+    """`.`, `!` or `?` at `mark`, then the limit, or space and a word whose first letter run is not BIP39."""
+    if mark >= limit or text[mark] not in ".!?":
+        return False
+    after = run_end(_SPACE, text, mark + 1, limit - mark - 1)
     if after >= limit:
-        return end
-    if after == end + 1 or _word_end(text, after, limit) == after:
-        return -1
-    return end if _bip39_run(text, after, limit, min(counts))[0] < min(counts) else -1
+        return True
+    if after == mark + 1:
+        return False
+    stop = _word_end(text, after, limit)
+    return stop > after and fold_lower(text[after:stop].split("'")[0]) not in BIP39_WORDS
 
 
-def _marks_sentence(text: str, at: int, limit: int) -> bool:
-    """A sentence mark right after preserved placeholders ends the value: redacted output stays stable."""
-    return text[at] in ".!?" and (at + 1 >= limit or text[at + 1] in " \t")
+def _sentence_end(text: str, start: int, limit: int, counts: frozenset[int]) -> int:
+    """The end of a supported-length BIP39 run that ends a sentence, or -1 (SPEC 4.25)."""
+    count, end = _bip39_run(text, start, limit, max(counts))
+    return end if count in counts and _ends_sentence(text, end, limit) else -1
 
 
 def prepare_mnemonic(
@@ -246,7 +246,7 @@ def prepare_mnemonic(
                     parts.append((start, trimmed))
                 start = close + 1 if closed else end
             elif quote is None and not seed and text[start] not in _STRUCTURAL_GAPS and _plain_end(text, start, limit) == start:
-                if start > value_start and _marks_sentence(text, start, limit):
+                if start > value_start and _ends_sentence(text, start, limit):
                     continue
                 sentence = _sentence_end(text, start, limit, counts)
                 end = sentence if sentence >= 0 else _ordinary_end(text, start, limit, label)

@@ -108,12 +108,12 @@ function ordinaryEnd(text: string, start: number, limit: number, atLabel: (at: n
     return end;
 }
 
-/** Count BIP39 words from `start` (space/tab separated) up to `cap + 1`: the count and the end. */
-function bip39Run(text: string, start: number, limit: number, cap: number): [number, number] {
+/** Count BIP39 words from `start` (space/tab separated), at most `MAX_COUNT + 1`: the count and the end. */
+function bip39Run(text: string, start: number, limit: number): [number, number] {
     let at = start;
     let end = start;
     let count = 0;
-    while (at < limit && count <= cap) {
+    while (at < limit && count <= MAX_COUNT) {
         const stop = wordEnd(text, at, limit);
         if (stop === at || bip39Word(text.slice(at, stop)) === undefined) break;
         count++;
@@ -124,24 +124,20 @@ function bip39Run(text: string, start: number, limit: number, cap: number): [num
     return [count, end];
 }
 
-/**
- * A supported-length BIP39 run that ends a sentence (`.`, `!` or `?`). The sentence after it must start with
- * a word and not with another phrase-sized BIP39 run, or must not exist. Returns the end of the run, or -1.
- */
-function sentenceEnd(text: string, start: number, limit: number): number {
-    const [count, end] = bip39Run(text, start, limit, MAX_COUNT);
-    const mark = end < limit ? text[end]! : '';
-    if (!COUNTS.has(count) || mark === '' || !'.!?'.includes(mark)) return -1;
-    const next = runEnd(text, end + 1, isSpace, limit - end - 1);
-    if (next >= limit) return end;
-    if (next === end + 1 || wordEnd(text, next, limit) === next) return -1;
-    return bip39Run(text, next, limit, MIN_COUNT)[0] < MIN_COUNT ? end : -1;
+/** `.`, `!` or `?` at `mark`, then the limit, or space and a word whose first letter run is not BIP39. */
+function endsSentence(text: string, mark: number, limit: number): boolean {
+    if (mark >= limit || !'.!?'.includes(text[mark]!)) return false;
+    const next = runEnd(text, mark + 1, isSpace, limit - mark - 1);
+    if (next >= limit) return true;
+    if (next === mark + 1) return false;
+    const stop = wordEnd(text, next, limit);
+    return stop > next && bip39Word(text.slice(next, stop).split("'")[0]!) === undefined;
 }
 
-/** A sentence mark right after preserved placeholders ends the value: redacted output stays stable. */
-function marksSentence(text: string, at: number, limit: number): boolean {
-    if (!'.!?'.includes(text[at]!)) return false;
-    return at + 1 >= limit || isSpace(text[at + 1]!);
+/** The end of a supported-length BIP39 run that ends a sentence, or -1. */
+function sentenceEnd(text: string, start: number, limit: number): number {
+    const [count, end] = bip39Run(text, start, limit);
+    return COUNTS.has(count) && endsSentence(text, end, limit) ? end : -1;
 }
 
 export function prepareMnemonic(rule: MnemonicRule) {
@@ -237,7 +233,7 @@ export function prepareMnemonic(rule: MnemonicRule) {
                 if (text[close] === quote) start = close + 1;
                 else start = end;
             } else if (quote === undefined && !seed && !WRAPPERS.includes(text[start]!) && plainEnd(text, start, limit) === start) {
-                if (start > valueStart && marksSentence(text, start, limit)) continue;
+                if (start > valueStart && endsSentence(text, start, limit)) continue;
                 const sentence = sentenceEnd(text, start, limit);
                 let end = sentence >= 0 ? sentence : ordinaryEnd(text, start, limit, atLabel);
                 const first = wordEnd(text, start, limit);

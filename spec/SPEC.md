@@ -805,8 +805,9 @@ Two-word labels admit a single space, underscore, hyphen or no separator (`seedP
 `seed-phrase`). After the label, match horizontal space, `=>`, `:=`, `:` or `=`, further horizontal space,
 and an optional opening single/double quote. The value starts after the match. A label immediately after `?` or
 `&` is in query context; do not cross the next `&` or `#` in that context. The line ends at CR/LF/U+2028/U+2029.
-Preserve contiguous placeholders at the start; right after them, `.`, `!` or `?` followed by space, tab or
-the limit ends the value with no keyed hit, so redacted output stays stable. For `seed` alone, also skip
+Preserve contiguous placeholders at the start; right after them, a mark that ends a sentence as above
+(`.`, `!` or `?`, then the limit or space and a non-BIP39 word) ends the value with no keyed hit, so redacted
+output stays stable. For `seed` alone, also skip
 selected ranges that begin at the current value start and end on the same line. After skipping, reject immediately at `,`, `}`, `]`, `;` or
 end of text. Other rules still win overlapping hits as in section 7. Spaces before the first masked word
 are not included, even when they separate it from a selected range.
@@ -820,8 +821,8 @@ Look up whole words in `mnemonic.words` after spec case fold.
    or the line/query limit. The first bare atom can contain `:` or `=` (for example a URL).
    Preserve terminal punctuation after a bare BIP39 phrase. Sentence end: when the value starts with a
    run of BIP39 words (space or tab between words) whose count is in `mnemonic.counts`, followed by `.`,
-   `!` or `?`, the value ends after the run's last word if the limit follows the mark, or horizontal space
-   and a word that does not start a run of the shortest `mnemonic.counts` length or more BIP39 words
+   `!` or `?`, the value ends after the run's last word if the mark is followed by the limit, or by horizontal
+   space and a word whose first letter run (up to an apostrophe) is not a BIP39 word, after spec case fold
    (`mnemonic: <12 words>. Reply with just the word ok.` keeps its sentence). Otherwise the end
    rule above applies. For a confirmed initial keyed
    quote, mask all nonblank content without the delimiters or trailing backslash run. If that
