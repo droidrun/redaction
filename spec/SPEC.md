@@ -419,6 +419,26 @@ The following rule-list edits apply only in `strict`. The placeholder-brace guar
 5. Strict regex rules recognize session labels and scheme-prefixed assignments before the generic pair rules.
    Quoted session values must close on the same line. Bare session assignments keep the shared status words (4.18)
    and the literal `started`.
+6. **Secrets in prose.** Three `regex` rules (4.1), id `generic-keyword`, are **added** right after the `key-pairs` rule
+   (4.18). They find a secret that follows a secret word in a sentence without `:`, `=` or `=>`. All three take
+   capture group 1 as the range, require a unit of the class `PROSE_SIGNAL` in it (a digit or one of `! @ # $ % + ~`: the
+   value must look like a secret, so `the password field is required` stays), and drop an `isPlaceholderValue`. The
+   value is the macro `PROSE_VALUE`: 4 or more units that are not white space, `,` `;` quotes, `<` `>`, braces, brackets or
+   `\`, the last one not in `. ? : )` (a sentence end stays). The words are the macro `PROSE_WORDS` (`password`, `passwd`,
+   `passphrase`, `secret`, `token`, `pin`, `api key`, `access token`, `auth token`; `api_key` and `api-key` too), in
+   any letter case.
+   - *Word and value*: `\b` word `\b`, horizontal space, optionally `is`, `was` or `to` and horizontal space, then
+     the value (`the password hunter2 was rejected`, `my password is hunter2`, `set the password to Temp2026x`).
+     The rule skips a match whose word before the label (`ignoreAfterWords` with a gap of space, tab or `-`) is
+     `time`, so `one-time password is 123-456` stays to the `otp` rule of `pii`.
+   - *Login*: `login`, `log in` or `sign in`, `with`, a user of 1 to 64 units without `/`, a `/` between horizontal
+     spaces, then the value (`login with bob / hunter2`; `login with your email / phone` stays).
+   - *Encoded assignment*: a word, preceded by a word boundary, `_` or `-`, then `%3D` or `%3A` (any case) and the
+     value as 4 or more of an unreserved unit (`A-Za-z0-9._~!*+-`) or a percent escape other than `%26`, so the
+     value stops at an encoded `&` (`token%3Dhunter2`, `DB_PASSWORD%3Dhunter2%26user%3Dbob`).
+   A single word with no digit or symbol after it (`password reset`), a value of 3 units or fewer (`password 12`) and
+   a mixed-case word without digit (`CorrectHorse`) stay visible. The rules run in `strict` and in `strict` with
+   `pii`; `compat` does not read them.
 
 **Superset.** For every input, the `strict` of this version redacts every range the `strict` of 0.3.0 redacted, with
 one narrow exception: where `=>` or `:=` is the separator, 0.3.0 read the `>` or `=` as the first unit of the value, so
@@ -1613,9 +1633,10 @@ a `leak` entry with a narrow `case`.
 These are limits of what the rules find, not portability risks. A vector pins what is found; a gap is not a vector
 that expects the miss, so closing one later changes no existing vector.
 
-- **Secrets in prose**: a secret that stands after a word and no separator is not found (`the password hunter2 was
-  rejected`, `my password is hunter2`, `login with bob / hunter2`). `key-pairs` and the keyword rules
-  need `:`, `=` or `=>`. A URL-encoded assignment such as `token%3Dhunter2` is not decoded.
+- **Secrets in prose**: `strict` finds a secret after a secret word without a separator when the value holds a digit or
+  a symbol (4.10 item 6). A value of letters only (`my password is correcthorse`, `CorrectHorse`), of 3 units or fewer,
+  one that stands further from the word (`the password for bob is hunter2`, `the password of the admin was hunter2`),
+  and a login pair without spaces (`login with bob/hunter2`) stay visible. `compat` does not read these rules.
 - **Internationalised email addresses**: `email` is ASCII (local part and host). An address with a non-ASCII letter
   (`person@例子.测试`) or in Punycode form with a Unicode local part is not found.
 - **URL-encoded values**: `person%40example.com`, `%2B441234567890` and a code inside an encoded query value are not
