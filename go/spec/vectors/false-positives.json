@@ -505,6 +505,96 @@
         "pii": true
       },
       "expected": "order 4711"
+    },
+    {
+      "name": "strict pii: compact numbers: unlabelled epoch",
+      "input": "created 1733600000",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "created 1733600000"
+    },
+    {
+      "name": "strict pii: compact numbers: build id",
+      "input": "build 4155550123",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "build 4155550123"
+    },
+    {
+      "name": "strict pii: compact numbers: order id",
+      "input": "order 4155550123",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "order 4155550123"
+    },
+    {
+      "name": "strict pii: compact numbers: id key",
+      "input": "id: 4155550123",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "id: 4155550123"
+    },
+    {
+      "name": "strict pii: compact numbers: dotted version",
+      "input": "version 4.111.1111",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "version 4.111.1111"
+    },
+    {
+      "name": "strict pii: compact numbers: German decimal",
+      "input": "total 1.111.111 EUR",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "total 1.111.111 EUR"
+    },
+    {
+      "name": "strict pii: compact numbers: German long decimal, no Luhn",
+      "input": "total 2.345.678.901.234.567 EUR",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "total 2.345.678.901.234.567 EUR"
+    },
+    {
+      "name": "strict pii: compact numbers: phone label and a date",
+      "input": "phone: 2026-12-08",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "phone: 2026-12-08"
+    },
+    {
+      "name": "strict pii: compact numbers: card after order stays",
+      "input": "payment for order 4111111111111111",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "payment for order 4111111111111111"
+    },
+    {
+      "name": "strict pii: compact numbers: card groups on separate lines",
+      "input": "card 4111\n1111\n1111\n1111 ok",
+      "mode": "strict",
+      "opts": {
+        "pii": true
+      },
+      "expected": "card 4111\n1111\n1111\n1111 ok"
     }
   ]
 }

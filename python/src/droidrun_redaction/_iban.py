@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from typing import Any
 
-from ._patterns import Range, compile_pattern
+from ._patterns import Range, char_test, compile_pattern
 from ._runs import is_ascii_letter
 from ._spec import ALGORITHMS
 
@@ -14,6 +14,7 @@ def prepare_iban(rule: dict[str, Any]) -> IbanScanner:
     """Return the IBAN-shaped ranges that pass mod-97 (SPEC 4.24)."""
     lead = compile_pattern(rule["pattern"])
     lengths = ALGORITHMS["ibanLengths"]
+    is_group_separator = char_test(rule["groupClass"])
 
     def scan(text: str) -> list[Range]:
         found: list[Range] = []
@@ -28,7 +29,7 @@ def prepare_iban(rule: dict[str, Any]) -> IbanScanner:
             if length is None:
                 continue
             separator = text[end : end + 1]
-            grouped = separator in (" ", "-")
+            grouped = separator != "" and is_group_separator(separator)
             while len(compact) < length:
                 if grouped and len(compact) % 4 == 0:
                     if text[end : end + 1] != separator:

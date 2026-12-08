@@ -744,7 +744,8 @@
             "required": [
               "id",
               "kind",
-              "pattern"
+              "pattern",
+              "groupClass"
             ],
             "properties": {
               "id": {
@@ -755,6 +756,10 @@
                 "const": "iban"
               },
               "pattern": {
+                "type": "string",
+                "minLength": 1
+              },
+              "groupClass": {
                 "type": "string",
                 "minLength": 1
               }
