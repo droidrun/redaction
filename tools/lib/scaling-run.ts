@@ -19,7 +19,8 @@ import {
 } from './recheck-gate.ts';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
-const SCALING_DEADLINE_MS = 900_000;
+// Whole-run deadline; run time grows with patterns x attacks.
+const SCALING_DEADLINE_MS = 1_800_000;
 const RETRY_DEADLINE_MS = 120_000;
 export const SCALING_RETRIES = 2;
 /** Absolute 1 MB interpreter ceiling, alongside the MAX_RATIO growth check. `pwd:` (most keys per MB) grows ~9x from 100 KB and
