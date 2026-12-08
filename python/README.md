@@ -145,7 +145,7 @@ else raises `TypeError`. Mnemonic detection is part of the standard tier in both
   assignment delimiter (`:` or `=`) falls outside the 256-UTF-16-unit lookahead, including any space
   after the closing quote. Following keys in valid whole JSON are protected.
 - Escaped JSON labels such as `\"mnemonic\"` are not recognized as keyed labels in raw text. Parse or decode the payload first.
-- Cards and IBANs grouped with nonbreaking spaces, dots or newlines may be missed. `payment for order 4111111111111111`
+- Cards and IBANs grouped with newlines may be missed. `payment for order 4111111111111111`
   stays visible because `order` suppresses the card rule.
 - Compound localized password keys (`DB_PASSWORT`, `neuesPasswort`) and ASCII spellings (`haslo`, `sifre`, `contrasena`) may be missed.
 

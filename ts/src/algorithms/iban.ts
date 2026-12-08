@@ -1,7 +1,7 @@
-import { compile, type Range } from '../portable.js';
+import { charTest, compile, type Range } from '../portable.js';
 import { ALGORITHMS_SPEC, type Rule } from '../spec.js';
 
-type IbanRule = Rule & { pattern: string };
+type IbanRule = Rule & { pattern: string; groupClass: string };
 
 const ALNUM = /[A-Za-z0-9]/;
 const WORD = /[A-Za-z0-9_]/;
@@ -9,6 +9,7 @@ const WORD = /[A-Za-z0-9_]/;
 export function prepareIban(rule: IbanRule): (text: string) => Range[] {
     const lead = compile(rule.pattern, 'g');
     const lengths = ALGORITHMS_SPEC.ibanLengths;
+    const isGroupSeparator = charTest(rule.groupClass);
     return (text) => {
         const found: Range[] = [];
         lead.lastIndex = 0;
@@ -20,7 +21,8 @@ export function prepareIban(rule: IbanRule): (text: string) => Range[] {
             let compact = match[0].toUpperCase();
             const length = lengths[compact.slice(0, 2)];
             if (length === undefined) continue;
-            const separator = text[end] === ' ' || text[end] === '-' ? text[end] : undefined;
+            const first = text[end];
+            const separator = first !== undefined && isGroupSeparator(first) ? first : undefined;
             while (compact.length < length) {
                 if (separator !== undefined && compact.length % 4 === 0) {
                     if (text[end] !== separator) break;

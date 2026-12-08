@@ -145,7 +145,7 @@ out, _, err := redaction.RedactJSON([]byte(`{"user":"ann","api_key":"k-123","max
 - Detection is based on patterns and key names. It is best effort and not a data-loss-prevention guarantee: a secret in a format no rule knows, or in prose, can be missed.
 - Not a PII class today: IMEI, GPS coordinates, postal addresses, dates of birth and national IDs. Names are not detected either.
 - Seed phrases split over lines, numbered, or separated by hyphens or nonbreaking spaces may be missed or only partly masked.
-- Cards and IBANs grouped with nonbreaking spaces, dots or newlines may be missed. `payment for order 4111111111111111` stays visible because `order` suppresses the card rule.
+- Cards and IBANs grouped with newlines may be missed. `payment for order 4111111111111111` stays visible because `order` suppresses the card rule.
 - Compound localized password keys (`DB_PASSWORT`, `neuesPasswort`) and ASCII spellings (`haslo`, `sifre`, `contrasena`) may be missed.
 - Input over a size limit is redacted with `[REDACTED:size-limit]` instead of being passed on unscanned. The limits and their defaults are in each package README.
 - Known misses are listed in [TypeScript limits](ts/README.md#limits) and [SPEC §15](spec/SPEC.md#15-known-portability-risks).

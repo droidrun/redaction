@@ -20,7 +20,23 @@ type filters struct {
 	numericEdges    string
 	ignoreDate      bool
 	check           func(value []uint16) bool
+	trim            *trimGroups
 	placeholders    *placeholders
+}
+
+// trimGroups is SPEC 4.1 `trimGroups`: a candidate that fails its check is cut down at group separators.
+type trimGroups struct {
+	separator *unitSet
+	lead      *unitSet
+	minDigits int
+	maxDigits int
+}
+
+type trims struct {
+	SeparatorClass string `json:"separatorClass"`
+	LeadClass      string `json:"leadClass"`
+	MinDigits      int    `json:"minDigits"`
+	MaxDigits      int    `json:"maxDigits"`
 }
 
 // filterSpec holds the filter fields of a rule.
@@ -40,6 +56,7 @@ type filterSpec struct {
 	MinColons         int      `json:"minColons"`
 	NumericEdges      string   `json:"numericEdges"`
 	IgnoreDate        bool     `json:"ignoreDate"`
+	TrimGroups        *trims   `json:"trimGroups"`
 }
 
 // optionalClass is the class of a field that may be absent: nil when it is.
@@ -108,6 +125,14 @@ func (e *engine) newFilters(b *builder, spec filterSpec) filters {
 		placeholders:    e.placeholders,
 	}
 	found.requireClass = b.optionalClass(spec.RequireClass)
+	if spec.TrimGroups != nil {
+		found.trim = &trimGroups{
+			separator: b.class(spec.TrimGroups.SeparatorClass),
+			lead:      b.class(spec.TrimGroups.LeadClass),
+			minDigits: spec.TrimGroups.MinDigits,
+			maxDigits: spec.TrimGroups.MaxDigits,
+		}
+	}
 	if spec.IgnoreStatusWords {
 		found.statusWords = toSet(b.spec.rules.StatusWords)
 	}
@@ -160,8 +185,49 @@ func (f *filters) isPieceOfMore(units []uint16, match span) bool {
 	return f.ignoreAfter != nil && match.end < len(units) && f.ignoreAfter.has(units[match.end])
 }
 
+// trimmed is the longest part of a failed candidate, cut at group separators, that has a lead, enough
+// digits and passes the check (SPEC 4.1 `trimGroups`): the digits in descending order, then the leftmost.
+func (f *filters) trimmed(units []uint16, candidate span) (span, bool) {
+	starts := []int{candidate.start}
+	var ends []int
+	digitsBefore := []int{0}
+	for at := candidate.start; at < candidate.end; at++ {
+		if f.trim.separator.has(units[at]) {
+			digitsBefore = append(digitsBefore, digitsBefore[len(digitsBefore)-1])
+			ends = append(ends, at)
+			starts = append(starts, at+1)
+			continue
+		}
+		digitsBefore = append(digitsBefore, digitsBefore[len(digitsBefore)-1]+1)
+	}
+	ends = append(ends, candidate.end)
+	var best span
+	bestDigits := 0
+	for _, from := range starts {
+		for _, to := range ends {
+			if to <= from || (from == candidate.start && to == candidate.end) {
+				continue
+			}
+			digits := digitsBefore[to-candidate.start] - digitsBefore[from-candidate.start]
+			if digits < f.trim.minDigits || digits > f.trim.maxDigits || digits <= bestDigits {
+				continue
+			}
+			if f.trim.lead.has(units[from]) && f.check(units[from:to]) {
+				best = span{from, to}
+				bestDigits = digits
+			}
+		}
+	}
+	return best, bestDigits > 0
+}
+
 // passes says whether the candidate survives the filters; `match` is the whole match it came from.
 func (f *filters) passes(t *text, candidate span, match span) bool {
+	return f.admits(t, candidate, match, true)
+}
+
+// admits is passes, with the check optional: a candidate that fails only its check may be trimmed.
+func (f *filters) admits(t *text, candidate span, match span, withCheck bool) bool {
 	value := t.units[candidate.start:candidate.end]
 	if f.requireClass != nil && !f.requireClass.hasAnyIn(value) {
 		return false
@@ -189,7 +255,7 @@ func (f *filters) passes(t *text, candidate span, match span) bool {
 	if f.ignoreDate && calendarDate(value, t.units[candidate.end:]) {
 		return false
 	}
-	if f.check != nil && !f.check(value) {
+	if withCheck && f.check != nil && !f.check(value) {
 		return false
 	}
 	return !f.dropPlaceholder || !f.placeholders.isValue(t, candidate.start, candidate.end)
@@ -265,8 +331,14 @@ func (r *regexRule) scan(t *text) []span {
 		}
 		from = max(match.end, match.start+1)
 		candidate, taken := r.candidate(loc)
-		if taken && r.filters.passes(t, candidate, match) {
+		switch {
+		case !taken:
+		case r.filters.passes(t, candidate, match):
 			found = append(found, candidate)
+		case r.filters.trim != nil && r.filters.admits(t, candidate, match, false):
+			if part, ok := r.filters.trimmed(t.units, candidate); ok {
+				found = append(found, part)
+			}
 		}
 	}
 }

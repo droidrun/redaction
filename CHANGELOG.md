@@ -6,6 +6,12 @@
 
 - A labelled seed phrase of a supported length that ends a sentence keeps the text after it when that text starts with a word that is not a BIP39 word: `mnemonic: <12 words>. Reply with just the word ok.` becomes `mnemonic: [REDACTED:mnemonic]. Reply with just the word ok.` (0.5.0 masked the whole line). Any other labelled value still masks to the end of the line. Re-redacting `mnemonic: [REDACTED:mnemonic].` keeps its full stop.
 
+### Detection changes
+
+- With `pii`, a compact national phone number after a phone label is masked: `phone: 4155550123`, `Tel. 030123456789`, `mobile=01512345678`, `call 4155550123` and `Handy: 015123456789` give `[REDACTED:phone]` for the number (7 to 15 digits). The same digits without a label (an epoch, `build 4155550123`, `id: 4155550123`) stay visible.
+- With `pii`, cards and IBANs grouped with nonbreaking spaces (U+00A0), narrow nonbreaking spaces (U+202F) or dots are masked whole, like space-grouped ones: `4111.1111.1111.1111`, `DE89\u00a03704\u00a00044\u00a00532\u00a00130\u00a000`. Groups separated by line breaks and `payment for order 4111111111111111` stay visible.
+- With `pii`, a card number followed or preceded by a further digit group is masked: `card 4111111111111111 1 USD`, `card 4111111111111111.1 USD` and `2 4111111111111111` keep the extra digits and mask the card. When a longer grouped candidate fails Luhn, its shorter parts cut at group separators are checked, longest first.
+
 ## 0.5.0 (2026-12-07)
 
 ### Breaking

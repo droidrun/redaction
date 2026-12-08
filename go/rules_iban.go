@@ -4,17 +4,20 @@ import "encoding/json"
 
 type ibanRule struct {
 	lead    *searcher
+	group   *unitSet
 	lengths map[string]int
 }
 
 func (e *engine) newIBAN(b *builder, raw json.RawMessage) (*ibanRule, error) {
 	var spec struct {
-		Pattern string `json:"pattern"`
+		Pattern    string `json:"pattern"`
+		GroupClass string `json:"groupClass"`
 	}
 	if err := decodeRule(raw, &spec); err != nil {
 		return nil, err
 	}
-	return &ibanRule{lead: b.searcher(spec.Pattern), lengths: e.spec.algorithms.IBANLengths}, b.err
+	lead, group := b.searcher(spec.Pattern), b.class(spec.GroupClass)
+	return &ibanRule{lead: lead, group: group, lengths: e.spec.algorithms.IBANLengths}, b.err
 }
 
 // scan returns the IBAN-shaped ranges that pass the checksum (SPEC 4.24).
@@ -36,7 +39,7 @@ func (r *ibanRule) scan(t *text) []span {
 			continue
 		}
 		var separator uint16
-		if end < t.length() && (t.units[end] == ' ' || t.units[end] == '-') {
+		if end < t.length() && r.group.has(t.units[end]) {
 			separator = t.units[end]
 		}
 		size := 4
