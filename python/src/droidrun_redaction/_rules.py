@@ -74,6 +74,11 @@ def _passes_luhn(value: str) -> bool:
     return total % 10 == 0
 
 
+def _passes_mac(value: str) -> bool:
+    digits = value.replace(":", "").replace("-", "").replace(".", "")
+    return len(digits) == 12 and digits.strip("0") != "" and digits.strip("fF") != ""
+
+
 def _prepare_check(rule: dict[str, Any]) -> Callable[[str], bool]:
     """The named check a `regex` rule asks for (SPEC 5.8–5.9); unknown names stop package load."""
     check = rule.get("check")
@@ -92,6 +97,8 @@ def _prepare_check(rule: dict[str, Any]) -> Callable[[str], bool]:
         )
     if check == "luhn":
         return _passes_luhn
+    if check == "mac":
+        return _passes_mac
     raise SpecError("redaction spec holds an unknown check")
 
 

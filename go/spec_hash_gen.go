@@ -2,4 +2,4 @@
 
 package redaction
 
-const specHash = "9927f027e4d02fca14ae8be7d1e4e177f8f518238d747321d17bdc4f30f0c24c"
+const specHash = "42ac0ff80edd72d4e0a9f5bc97b2bdaa2c7d4bcec8e33aa77e1c8654bfed2fc2"

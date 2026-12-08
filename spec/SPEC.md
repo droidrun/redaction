@@ -10,7 +10,7 @@ vectors alone, without reading the TypeScript.
 Words in capitals (MUST, MUST NOT, MAY) are used in the RFC 2119 sense.
 
 Contents: 1 Scope and units, 2 Portable grammar, 3 Spec files and macros, 4 Detection (4.1 to 4.10 standard
-tier, 4.11 to 4.17 full tier, 4.18 strict pairs, 4.19 to 4.24 the `pii` group, 4.25 mnemonics), 5 Shared algorithms, 6 Key names, 7 Placeholders, hits and splicing, 8 JSON
+tier, 4.11 to 4.17 full tier, 4.18 strict pairs, 4.19 to 4.24 and 4.26 to 4.31 the `pii` group, 4.25 mnemonics), 5 Shared algorithms, 6 Key names, 7 Placeholders, hits and splicing, 8 JSON
 contract, 9 Tiers and modes, 10 ReDoS rules, 11 Metadata, 12 Spec integrity, 13 TypeScript extensions,
 14 Conformance vectors, 15 Known portability risks.
 
@@ -148,7 +148,7 @@ of section 5.6); they are named where they are used.
 ## 4. Detection
 
 Sections 4.1 to 4.10 and 4.25 define the standard tier, plus 4.18 in `strict`. Sections 4.11 to 4.17 define the full tier;
-4.19 to 4.24 define the opt-in `pii` group. `detect(text, mode, pii)` returns the merged hits of the standard tier,
+4.19 to 4.24 and 4.26 to 4.31 define the opt-in `pii` group. `detect(text, mode, pii)` returns the merged hits of the standard tier,
 with `mode` (`compat` or `strict`, section 9) and `pii` (boolean, default false, section 9.5).
 
 1. Let `hits` be empty. For each rule of the rule list of `mode` (4.10) in order, then, when `pii` is true, for each rule
@@ -641,7 +641,8 @@ initial token as an alias on its own. This lookback leaves the scanned text and 
 ### 4.19 The `pii` group and `email`
 
 The opt-in group of section 9.5: the rules of `pii`, run after the rules of the mode, in this order: `email`, `iban`,
-`card`, `phone`, `ip`, `otp`. Except for `iban` (4.24), they are `regex` rules with the filters of 4.1. Their hits
+`card`, `phone`, `ip`, `otp`, `imei`, `mac`, `geo`, `address`, `dob`, `ssn` (the last six are 4.26 to 4.31, in
+this order, so they never take a value an earlier rule has the same start for). Except for `iban` (4.24), they are `regex` rules with the filters of 4.1. Their hits
 use those ids in placeholders and go into the same merge as the secret rules:
 where a PII range touches a secret range the group keeps the id of the earlier start (so `https://u:pass@host.example`
 with the option on becomes `https://u:[REDACTED:url-credentials]`, the host included: the email rule covers
@@ -889,6 +890,118 @@ which propagates into array items. The exact ASCII-case-insensitive `seed` key g
 its string value starts with at least three complete BIP39 tokens, after optional space, tab or line ends and
 with `MNEMONIC_LIST_GAP` or line ends between tokens. Quotes and brackets are gaps, not paired items.
 
+### 4.26 `imei`
+
+The standard is 3GPP TS 23.003 section 6.2: an IMEI is 15 decimal digits, an 8-digit type allocation code, a 6-digit
+serial number and a Luhn check digit. Both entries are `regex` rules and run in the `pii` group after `ip` and `otp`
+(4.19). A value that the earlier `card` rule (4.23) also accepts keeps the id of the earlier rule (section 7: equal
+starts keep the first rule's id), so a bare Luhn-valid number with a leading digit 2 to 6 is `card`; the `card` rule
+skips a number right after the word `imei`, which is why `IMEI: 490154203237518` is `imei`.
+
+**Label join** (macro `PII_JOIN`, shared by 4.26, 4.30 and 4.31): an optional quote (with any run of backslashes before
+it, so the escaped quotes of a JSON string work), up to three spaces or tabs, an optional `:` or `=`, up to three spaces
+or tabs, an optional quote. A label is matched with either case of the ASCII letters, after a word boundary.
+
+1. **15 digits**: compact (`490154203237518`) or grouped 2-6-6-1 with one kind of separator, a hyphen or a space
+   (`49-015420-323751-8`, `49 015420 323751 8`), between word boundaries, with the `luhn` check (5.9; separators do not
+   count), `numericEdges: run`, and the preceding-word exclusions `order`, `invoice`, `version`, `build`, `timestamp`,
+   `port` and `trace` and the label `invoice number` (`ignoreAfterWords`, `ignoreAfterLabels`, 4.1). The word `id` is
+   not excluded: `device id: 868329040578902` is masked. Only the number is masked.
+2. **14 digits after a label**: the label `IMEI` or `IMEI number`, the label join, then exactly 14 digits (type allocation
+   code and serial number, as printed without the check digit) and a word boundary, with `numericEdges: run`. No check
+   digit exists, so no Luhn test runs. The range is the 14 digits.
+
+A 15-digit number that fails Luhn, a 13- or 16-digit number and a 14-digit number without the label stay.
+
+### 4.27 `mac`
+
+The standard is IEEE 802 (EUI-48) in its textual forms: six pairs of hexadecimal digits separated by one kind of
+separator, `:` or `-` (`aa:bb:cc:dd:ee:ff`, `00-1A-2B-3C-4D-5E`), and the Cisco form of three groups of four digits
+separated by `.` (`001a.2b3c.4d5e`). Digits are hexadecimal in either case. The pattern reads a whole chain between
+word boundaries: pairs separated by `:` (or by `-`), at least six, or groups of four separated by `.`, at least three.
+The check `mac` (5.9) accepts the chain only when it holds exactly 12 hexadecimal digits and rejects the all-zero and
+the all-`f` broadcast address (`00:00:00:00:00:00`, `FF-FF-FF-FF-FF-FF`, `ffff.ffff.ffff`). A longer chain
+(`aa:bb:cc:dd:ee:ff:00`, EUI-64, a 16-pair fingerprint, `001a.2b3c.4d5e.6f70`) is no MAC address and stays whole.
+The word before the match is not `version` or `build`. Only the address is masked, and a number column after it does
+not matter (`bssid aa:bb:cc:dd:ee:ff 2412 -55`). Six groups with `:` are not an IPv6 address (4.21), so `ip` does not
+claim them.
+
+### 4.28 `geo`
+
+The standard is ISO 6709 decimal degrees. One match is a latitude and a longitude, each an optional `-`, an integer
+part, `.` and at least 4 decimals, separated by `,` with up to two spaces or tabs on either side. The latitude is 0 to
+89 (`-89`) with any decimals, or exactly `90.` followed by zeros only; the longitude is 0 to 179 with any decimals, or
+exactly `180.` followed by zeros only. At least one of the two values has an integer part of 1 or more (or is an
+extreme): `0.5000, 0.2500` (a tap position, a ratio) stays, `-0.1870, 5.6037` and `5.6037, -0.1870` match. The sign of
+the extremes is optional. The range is the whole pair. The unit before the match is not in `[0-9A-Za-z_.]` and the
+unit after it is not in `[0-9A-Za-z_]` (`ignoreBeforeClass`, `ignoreAfterClass`, 4.1). A pair with fewer than four
+decimals on either side (`52.5, 13.4`, `52.520008, 13.40`) and a value out of range (`91.123456, 10.123456`) stay.
+There is no label, so any such pair in prose, a CSV row or a number list is masked.
+
+### 4.29 `address`
+
+A postal address is masked only after a label; free-form addresses are out of scope. Five `regex` entries share the
+head and differ in the quote of the value. The head is a word boundary, a label, an optional quote (with backslashes
+before it), up to three spaces or tabs, `:` or `=`, and up to three spaces or tabs. Labels are `address`, `street`,
+`Adresse`, `Anschrift`, `home address`, `shipping address`, `street address` and `billing address`, either case of
+the ASCII letters; the words of a two-word label are joined by one space, `_` or `-` (`home_address`). The word before
+the label is read with the gap `[ \t_-]` (`afterGapClass`, 4.1), so `mac-address`, `ip_address` and `email address` have
+the word `mac`, `ip` and `email`. When that word is `ip`, `bind`, `server`, `listen`, `host`, `remote`, `local`, `mac`,
+`email`, `mail` (of `e-mail`), `wallet`, `memory` or `base`, the rule does not fire (`ignoreAfterWords`): those values
+are no postal addresses, and what they hold is masked by its own rule (`ip`, `email`) or stays (`server address:
+0.0.0.0`, `mac-address: 00:00:00:00:00:00`). A label glued to a word (`ipaddress`) has no word boundary and is not a
+label.
+
+The value is capture group 1, not a placeholder (`dropPlaceholder`), with no length limit. A line ends at CR, LF,
+U+2028 or U+2029. The value runs to its terminator:
+
+1. **Double-quoted**, opener `"`: one or more units that are not `"`, a backslash or a line end, or a backslash and the
+   unit after it (an escaped quote stays inside), up to the closing unescaped `"` or the end of the line. An opener
+   preceded by backslashes (the escaped quotes of a JSON string) ends at the next backslash-quote instead: a backslash
+   and any unit but `"` belong to the value.
+2. **Single-quoted**: the same with `'`.
+3. **Unquoted**: the first unit is not a quote, backslash, space, tab or line end; the value runs to the end of the
+   line (apostrophes and quotes belong to it).
+
+An unterminated quote masks to the end of the line. All patterns are linear (a unit is read once). So
+`address: 12 Main St, Springfield` masks to the end of the line, `{"address": "5 O'Connell St", "city": "x"}` stops at
+the closing quote and `address: "5 \"Rose\" Street"` keeps the escaped quotes inside. A seed phrase after the label is
+masked whole as `address` (the mnemonic scan treats the address range as a boundary, 4.25). The rule over-redacts by
+design where the label is a programming word not in the list (`address: 0x7ffe0000` after `entry`). Where `email` or
+`ip` finds a range that starts at the same unit, the earlier rule keeps the id and the union is masked.
+
+### 4.30 `dob`
+
+A date of birth is masked only after a label: `date of birth`, `dob`, `birthday`, `born on`, `Geburtsdatum` (the words
+of a label joined by one space, `_` or `-`) or `geb.`, then the label join (4.26) and a date. The range is the date.
+The character after it is not a digit (`ignoreAfterClass`), so `1990-05-12T00:00:00Z` masks the date and keeps the time.
+Three entries cover the forms:
+
+1. **Year first**: a year 1900 to 2099, a month 01 to 12 and a day 01 to 31, separated by `-`, `/` or `.`
+   (`1990-05-12`).
+2. **Numeric day and month first**: day (1 to 31) and month (1 to 12), or month and day, then a year 1900 to 2099,
+   separated by `-`, `/` or `.` (`12.03.1990`, `03/12/1990`, `01/02/1985`). The text does not decide between the two
+   orders.
+3. **English month names**: a day, a month name and a year separated by spaces or hyphens (`12 Mar 1990`,
+   `12-March-1990`), or a month name, a day and a year, each after a single space (`March 12, 1990`). Month names are the full English names and
+   the abbreviations `jan`, `feb`, `mar`, `apr`, `jun`, `jul`, `aug`, `sep`, `oct`, `nov`, `dec`, with an optional `.`
+   and an optional `,` after the day.
+
+A year alone (`born in 1990`), a date without a label (`released on 2026-12-08`) and a label followed by other words
+(`birthday party 12.03.1990`) stay. Two-digit years, month names of other languages and compact `19900512` are not
+dates for this rule.
+
+### 4.31 `ssn`
+
+The standard is the format of the US Social Security Administration: area, group and serial number. Two entries:
+
+1. **Dashed `AAA-GG-SSSS`**: area 001 to 665 or 667 to 899 (so not 000, not 666 and not 9xx), group 01 to 99, serial 0001
+   to 9999, between word boundaries, with `numericEdges: run` and the preceding-word exclusions `order`, `invoice`,
+   `version`, `build`, `timestamp`, `port` and `trace`. The range is the whole number. `123-45-6789-12` stays.
+2. **Nine digits after a label**: `SSN` or `Social Security Number`, the label join (4.26), exactly nine digits and a
+   word boundary, with `numericEdges: run`. The area, group and serial are not checked here. The range is the nine
+   digits. Nine digits without the label stay.
+
 ## 5. Shared algorithms
 
 ### 5.1 Guarded run
@@ -1010,6 +1123,7 @@ digits (so `:::` or a leading single colon is false); true when the groups of bo
 
 - `luhn`: remove spaces and hyphens. Starting at the rightmost digit, add each digit, doubling every second
   digit and subtracting 9 from doubles over 9. The sum must be divisible by 10.
+- `mac`: remove `:`, `-` and `.`. Accept the candidate when 12 digits are left and they are not all `0` and not all `f` or `F`.
 - `otp-alphanumeric`: an uppercase alphanumeric candidate contains at least two ASCII letters and two ASCII digits, and does not match `^[A-Za-z]{2,}[0-9]+$`.
 - `numericEdges: run`: before the **range**, reject a preceding `+`, `-`, or `.`, or a single ASCII space with
   an ASCII digit before it. After the range, reject any one of space, hyphen or dot followed immediately by a digit.
@@ -1330,11 +1444,11 @@ Everything else (order, verdicts, number handling, key redaction) is as in 9.2.
 `pii` (boolean, default false) is an option of every entry point, both tiers and both modes. When it is true, `detect`
 (4.) runs the rules of `pii` (4.19 to 4.24) after the rules of the mode, and everything else is as without it: the
 same merge and splice (section 7), the same limits, the keys of a JSON value scanned with the same `detect` (8), and
-in `strict` the same walk (9.3). It adds the rule ids `email`, `iban`, `card`, `phone`, `ip` and `otp`, and nothing else changes;
+in `strict` the same walk (9.3). It adds the rule ids `email`, `iban`, `card`, `phone`, `ip`, `otp`, `imei`, `mac`, `geo`, `address`, `dob` and `ssn`, and nothing else changes;
 with the option false the output is byte-identical to the output of a version without the option. The option is
 passed to the leaf scan of the full tier too (9.4: its hits are merged with the full-tier hits). It is **not** a mode and
-not a tier: the same `pii: true` works in `compat` and in `strict`. Out of scope: names, postal addresses and any
-detection that needs a model.
+not a tier: the same `pii: true` works in `compat` and in `strict`. Out of scope: names, postal addresses without a label
+(4.29) and any detection that needs a model.
 
 ## 10. ReDoS rules
 
@@ -1508,6 +1622,17 @@ that expects the miss, so closing one later changes no existing vector.
   decoded by the `pii` rules (the `key-context` rule decodes only the names of query parameters and one level of a nested
   query, 4.9).
 - **Email local parts** longer than 64 units: the match starts 64 units before the `@`; what stands before is left.
+- **New PII classes** (4.26 to 4.31): an IMEI with the label but a failing Luhn digit, an IMEI of 16 digits (IMEISV) and a
+  grouped 14-digit IMEI are not found; a bare Luhn-valid IMEI with a leading digit 2 to 6 is `card` (the card rule is
+  earlier). EUI-64 addresses (eight pairs) and longer hex chains stay visible. A coordinate pair needs four decimals on both
+  sides: `lat: 52.5200` and `lon: 13.4049` as separate fields, and `52°31′N`, stay, and in a text
+  that is valid JSON as a whole, a pair written as two numbers (`[52.520008, 13.404954]`) reaches into a second value and
+  gives `"[REDACTED:error]"` (9.1): redact the parsed value or write the pair as a string. An `address` value runs to the
+  end of the line or the closing quote, so what follows on that line goes with it, a pair of numbers with an integer part of 0 on both sides (`0.5000, 0.2500`) is no coordinate, and a label that is not in the list
+  (`location:`, `residence:`, `Wohnort:`) is not read. A date of birth needs a label and a four-digit year with a day and
+  a month; two-digit years, compact dates and month names other than English stay. A Social Security number with spaces
+  or without the dashes and the label stays, and so does one after `order`, `invoice`, `version`, `build`, `timestamp`,
+  `port` or `trace`.
 - **Phone numbers**: supported forms are in 4.20; a compact national number (`4155550123`) is found only after a phone
   label, so it misses without one, and shapes outside those bounds still miss. Combining a parenthesized trunk prefix with double spaces may miss.
 - **IPv4** needs four groups with word boundaries: some version strings still look like addresses. Bare

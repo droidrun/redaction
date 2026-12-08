@@ -137,13 +137,13 @@ out, _, err := redaction.RedactJSON([]byte(`{"user":"ann","api_key":"k-123","max
 | `strict` mode | Never returns text that was not scanned; anything it cannot scan becomes a placeholder. Default in Python and Go, an option in TypeScript. | [§9](spec/SPEC.md#9-tiers-and-modes) |
 | Standard tier (sync) | The core rules, for logs, spans and hot paths. | [§4](spec/SPEC.md#4-detection) |
 | Full tier (async in TypeScript) | The standard rules plus the ported secretlint preset: provider tokens, private keys, connection strings. | [§4.11–4.17](spec/SPEC.md#411-token-full-tier) |
-| `pii` | Off by default. This release also redacts cards, IBANs, 00-prefixed and German national phones, IPv6 zone IDs, and OTP codes on either side of code labels, alongside emails, phones and IP addresses. | [§9.5](spec/SPEC.md#95-the-pii-option) |
+| `pii` | Off by default. This release also redacts cards, IBANs, 00-prefixed and German national phones, IPv6 zone IDs, and OTP codes on either side of code labels, alongside emails, phones and IP addresses. It also redacts IMEIs, MAC addresses, coordinate pairs, labeled postal addresses and dates of birth, and US Social Security numbers. | [§9.5](spec/SPEC.md#95-the-pii-option) |
 | Size limits | Text, node and depth limits. Input over a limit becomes `[REDACTED:size-limit]`; the full-tier rules scan the first 2,000,000 characters. | [§9.1](spec/SPEC.md#91-text-standard-tier) |
 
 ## Limits
 
 - Detection is based on patterns and key names. It is best effort and not a data-loss-prevention guarantee: a secret in a format no rule knows, or in prose, can be missed.
-- Not a PII class today: IMEI, GPS coordinates, postal addresses, dates of birth and national IDs. Names are not detected either.
+- With `pii`, an address is found only after a label (`address:`, `Adresse:`), a date of birth only after a label, and a Social Security number only as `AAA-GG-SSSS` or after `SSN`. Names are not detected, and other national IDs are not either.
 - Seed phrases split over lines, numbered, or separated by hyphens or nonbreaking spaces may be missed or only partly masked.
 - Cards and IBANs grouped with newlines may be missed. `payment for order 4111111111111111` stays visible because `order` suppresses the card rule.
 - Compound localized password keys (`DB_PASSWORT`, `neuesPasswort`) and ASCII spellings (`haslo`, `sifre`, `contrasena`) may be missed.

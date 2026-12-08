@@ -119,3 +119,4 @@ covers them, so there is no upstream parity test for them; the vectors in `spec/
 |---|---|---|
 | `key-pairs` | `strict` edit of `rules.json`, SPEC 4.18 | text pairs under the key verdict of JSON keys (short values, escaped JSON, `=>`) |
 | `email`, `phone`, `ip`, `otp` | `pii`, SPEC 4.19 to 4.22 | only with the option `pii` |
+| `imei`, `mac`, `geo`, `address`, `dob`, `ssn` | `pii`, SPEC 4.26 to 4.31 | only with the option `pii` |

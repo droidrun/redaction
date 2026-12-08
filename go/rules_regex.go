@@ -100,6 +100,8 @@ func (b *builder) namedCheck(spec filterSpec) func(value []uint16) bool {
 		}
 	case "luhn":
 		return luhn
+	case "mac":
+		return macAddress
 	}
 	b.fail(errSpecRejected)
 	return nil

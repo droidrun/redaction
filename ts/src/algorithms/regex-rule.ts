@@ -68,6 +68,12 @@ function prepareCheck(filter: Filter): (value: string) => boolean {
             return sum % 10 === 0;
         };
     }
+    if (filter.check === 'mac') {
+        return (value) => {
+            const digits = value.replace(/[:.-]/g, '');
+            return digits.length === 12 && !/^(?:0+|[fF]+)$/.test(digits);
+        };
+    }
     throw new Error('unknown check in the spec');
 }
 
