@@ -61,7 +61,7 @@
     "PROSE_LOGIN": {"join": " ", "words": [["login"], ["log", "in"], ["sign", "in"]]},
     "PROSE_WITH": {"join": "", "words": [["with"]]},
     "PROSE_CHAR": "[^{{WS}},;\"'<>{}\\[\\]\\\\]",
-    "PROSE_END": "[^{{WS}},;\"'<>{}\\[\\]\\\\.?:)]",
+    "PROSE_END": "[^{{WS}},;\"'<>{}\\[\\]\\\\.!?:)]",
     "PROSE_VALUE": "{{PROSE_CHAR}}{3,}{{PROSE_END}}",
     "PROSE_SIGNAL": "[0-9!@#$%+~]",
     "PROSE_USER": "[^{{WS}}/,;\"'<>{}\\[\\]\\\\]{1,64}",
@@ -557,9 +557,9 @@
     {"kind": "auth-values", "add": {"id": "secret", "kind": "regex", "pattern": "[?&][sS][eE][sS][sS][iI][oO][nN][iI][dD]=([^{{WS}}&#\"\\'<>]+)", "group": 1, "dropPlaceholder": true}},
     {"kind": "auth-values", "add": {"id": "secret", "kind": "regex", "pattern": "{{SESSION}}{{FIELD_OP}}'({{SQ_UNIT}}+)'", "group": 1, "dropPlaceholder": true}},
     {"kind": "auth-values", "add": {"id": "secret", "kind": "regex", "pattern": "{{SESSION}}{{FIELD_OP}}\"({{DQ_UNIT}}+)\"", "group": 1, "dropPlaceholder": true}},
-    {"kind": "key-pairs", "add": {"id": "generic-keyword", "kind": "regex", "pattern": "\\b{{PROSE_WORDS}}\\b[{{HSPACE}}]+(?:{{PROSE_LINK}}[{{HSPACE}}]+)?({{PROSE_VALUE}})", "group": 1, "requireClass": "{{PROSE_SIGNAL}}", "ignoreAfterWords": ["time"], "afterGapClass": "[ \t-]", "dropPlaceholder": true}},
-    {"kind": "key-pairs", "add": {"id": "generic-keyword", "kind": "regex", "pattern": "\\b{{PROSE_LOGIN}}[{{HSPACE}}]+{{PROSE_WITH}}[{{HSPACE}}]+{{PROSE_USER}}[{{HSPACE}}]+/[{{HSPACE}}]+({{PROSE_VALUE}})", "group": 1, "requireClass": "{{PROSE_SIGNAL}}", "dropPlaceholder": true}},
-    {"kind": "key-pairs", "add": {"id": "generic-keyword", "kind": "regex", "pattern": "(?:\\b|[_-]){{PROSE_WORDS}}%3[aAdD]({{PROSE_ENCODED}})", "group": 1, "requireClass": "{{PROSE_SIGNAL}}", "dropPlaceholder": true}}
+    {"kind": "key-pairs", "add": {"id": "generic-keyword", "kind": "regex", "pattern": "\\b{{PROSE_WORDS}}\\b[{{HSPACE}}]+(?:(?:{{PROSE_WORDS}}|{{PROSE_LINK}})\\b[{{HSPACE}}]){0,3}({{PROSE_VALUE}})", "group": 1, "requireClass": "{{PROSE_SIGNAL}}", "weak": true, "ignoreAfterWords": ["time"], "afterGapClass": "[ \t-]", "dropPlaceholder": true}},
+    {"kind": "key-pairs", "add": {"id": "generic-keyword", "kind": "regex", "pattern": "\\b{{PROSE_LOGIN}}[{{HSPACE}}]+{{PROSE_WITH}}[{{HSPACE}}]+{{PROSE_USER}}[{{HSPACE}}]+/[{{HSPACE}}]+({{PROSE_VALUE}})", "group": 1, "requireClass": "{{PROSE_SIGNAL}}", "weak": true, "dropPlaceholder": true}},
+    {"kind": "key-pairs", "add": {"id": "generic-keyword", "kind": "regex", "pattern": "(?:\\b|[_-]){{PROSE_WORDS}}%3[aAdD]({{PROSE_ENCODED}})", "group": 1, "requireClass": "{{PROSE_SIGNAL}}", "weak": true, "dropPlaceholder": true}}
   ],
   "pii": [
     {

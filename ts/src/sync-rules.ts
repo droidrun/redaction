@@ -87,9 +87,10 @@ export function detectRawHits(
     scanJson?: JsonScan,
 ): Hit[] {
     if (text.length < scanFloor(opts)) return [];
-    const hits = collectHits(RULE_LISTS[opts.mode ?? 'compat'], text);
+    const boundary: Hit[] = [];
+    const hits = collectHits(RULE_LISTS[opts.mode ?? 'compat'], text, boundary);
     const pii = opts.pii === true ? collectPiiHits(text) : [];
-    const selected = dedupeRanges([...full, ...hits, ...pii]).map((hit) => hit.range);
+    const selected = dedupeRanges([...full, ...boundary, ...pii]).map((hit) => hit.range);
     const mnemonicHits = scanMnemonic(text, selected, scanJson).map((range) => ({ ruleId: MNEMONIC_ID, range }));
     return [...full, ...hits, ...mnemonicHits, ...pii];
 }

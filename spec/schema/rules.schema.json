@@ -122,6 +122,9 @@
               "dropPlaceholder": {
                 "type": "boolean"
               },
+              "weak": {
+                "type": "boolean"
+              },
               "pattern": {
                 "type": "string",
                 "minLength": 1
@@ -875,6 +878,9 @@
                 "minLength": 1
               },
               "dropPlaceholder": {
+                "type": "boolean"
+              },
+              "weak": {
                 "type": "boolean"
               },
               "pattern": {

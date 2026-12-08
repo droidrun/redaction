@@ -59,7 +59,9 @@ _MNEMONIC_RULE = _MNEMONIC_RULES[0]
 _MNEMONIC = _mnemonic.prepare_mnemonic(_MNEMONIC_RULE)
 _STANDARD = [rule for rule in RULES["pipeline"] if rule["kind"] != "mnemonic"]
 _COMPAT = _prepare_all(_STANDARD)
-_STRICT = _prepare_all(strict_rules(_STANDARD))
+_STRICT_RULES = strict_rules(_STANDARD)
+_STRICT = _prepare_all(_STRICT_RULES)
+_STRICT_WEAK = frozenset(index for index, rule in enumerate(_STRICT_RULES) if rule.get("weak") is True)
 _COMPAT_MIN_LENGTH: int = ALGORITHMS["text"]["minScanLength"]
 
 
@@ -93,12 +95,21 @@ def merge_hits(hits: list[Hit]) -> list[Hit]:
     return merged
 
 
-def _collect(entries: list[tuple[str, _rules.Scanner]], units: str) -> list[Hit]:
-    """Every rule of the list over the text, in order, each range tagged with its rule id."""
+def _collect(
+    entries: list[tuple[str, _rules.Scanner]],
+    units: str,
+    weak: frozenset[int] = frozenset(),
+    boundary: list[Hit] | None = None,
+) -> list[Hit]:
+    """Every rule of the list over the text, in order, each range tagged with its rule id. The hits of
+    rules that are not `weak` (SPEC 4.25) are also appended to `boundary` when it is given."""
     hits: list[Hit] = []
-    for rule_id, scan in entries:
+    for index, (rule_id, scan) in enumerate(entries):
         ranges: list[Range] = scan(units)
-        hits.extend((rule_id, start, end) for start, end in ranges)
+        found = [(rule_id, start, end) for start, end in ranges]
+        hits.extend(found)
+        if boundary is not None and index not in weak:
+            boundary.extend(found)
     return hits
 
 
@@ -139,9 +150,15 @@ def detect_raw(
     each of them on its own (SPEC 9.1), so a merged range cannot hide a hit it absorbed."""
     if len(units) < scan_floor(options):
         return []
-    hits = _collect(_STRICT if options.strict else _COMPAT, units)
+    boundary: list[Hit] = []
+    hits = _collect(
+        _STRICT if options.strict else _COMPAT,
+        units,
+        _STRICT_WEAK if options.strict else frozenset(),
+        boundary,
+    )
     pii = _collect_pii(units) if options.pii else []
-    selected = tuple((start, end) for _, start, end in merge_hits([*full, *hits, *pii]))
+    selected = tuple((start, end) for _, start, end in merge_hits([*full, *boundary, *pii]))
     mnemonic = [
         (_MNEMONIC_RULE["id"], start, end)
         for start, end in _MNEMONIC(units, selected, json_text)
