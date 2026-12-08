@@ -14,6 +14,7 @@ type scanner interface {
 type pipelineEntry struct {
 	id      string
 	scanner scanner
+	weak    bool
 }
 
 type piiEntry struct {
@@ -178,6 +179,7 @@ func newEvidence(b *builder, found *placeholders, whitespace *unitSet) *evidence
 type ruleHead struct {
 	ID   string `json:"id"`
 	Kind string `json:"kind"`
+	Weak bool   `json:"weak"`
 }
 
 type ruleBuilder func(*builder, json.RawMessage) (scanner, error)
@@ -286,7 +288,7 @@ func (e *engine) buildRules(
 		if err != nil {
 			return nil, err
 		}
-		rules = append(rules, pipelineEntry{id: head.ID, scanner: rule})
+		rules = append(rules, pipelineEntry{id: head.ID, scanner: rule, weak: head.Weak})
 	}
 	return rules, nil
 }
@@ -321,7 +323,8 @@ func (e *engine) detectRaw(t *text, opts detectOpts, full ...hit) []hit {
 	if opts.strict {
 		entries = e.strict
 	}
-	hits := append(full, collectHits(entries, t)...)
+	found, strong := collectSplit(entries, t)
+	hits := append(full, found...)
 	piiStart := len(hits)
 	if opts.pii {
 		whole := []span{{0, t.length()}}
@@ -360,7 +363,8 @@ func (e *engine) detectRaw(t *text, opts detectOpts, full ...hit) []hit {
 			}
 		}
 	}
-	if spans := e.mnemonic.scan(t, mergeHits(hits)); len(spans) != 0 {
+	boundary := append(append(append([]hit(nil), full...), strong...), hits[piiStart:]...)
+	if spans := e.mnemonic.scan(t, mergeHits(boundary)); len(spans) != 0 {
 		mnemonicHits := make([]hit, 0, len(spans)+len(hits)-piiStart)
 		for _, s := range spans {
 			mnemonicHits = append(mnemonicHits, hit{id: e.mnemonic.id, start: s.start, end: s.end})
@@ -372,13 +376,23 @@ func (e *engine) detectRaw(t *text, opts detectOpts, full ...hit) []hit {
 
 // collectHits runs every rule of the list over the text, in order, and tags each span with its rule.
 func collectHits(entries []pipelineEntry, t *text) []hit {
-	var hits []hit
+	hits, _ := collectSplit(entries, t)
+	return hits
+}
+
+// collectSplit is collectHits and, besides, the hits of the rules that are not `weak` (SPEC 4.25): the
+// mnemonic stage takes only those as boundaries.
+func collectSplit(entries []pipelineEntry, t *text) (all []hit, strong []hit) {
 	for _, entry := range entries {
 		for _, found := range entry.scanner.scan(t) {
-			hits = append(hits, hit{id: entry.id, start: found.start, end: found.end})
+			next := hit{id: entry.id, start: found.start, end: found.end}
+			all = append(all, next)
+			if !entry.weak {
+				strong = append(strong, next)
+			}
 		}
 	}
-	return hits
+	return all, strong
 }
 
 // mergeHits sorts by start (stable: equal starts keep pipeline order) and folds overlapping or

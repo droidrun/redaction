@@ -174,7 +174,7 @@ Rule kinds. `P` is the expanded pattern text; `scan(P)` is the global search of 
 
 Fields: `pattern`, optional `group` (default 0), `notBefore`, `notAfter`, `requireClass`,
 `requireLiteral`, `dropPlaceholder`, `ignoreEquals`, `ignoreStatusWords`, `ignoreSuffixes`, `ignoreAfterWords` with `afterGapClass`, `ignoreAfterLabels`,
-`ignoreBeforeClass`, `ignoreAfterClass`, `numericEdges`, `ignoreDate`, `check` with `minColons`, `trimGroups` (4.23).
+`ignoreBeforeClass`, `ignoreAfterClass`, `numericEdges`, `ignoreDate`, `weak`, `check` with `minColons`, `trimGroups` (4.23).
 
 1. Find matches of `pattern` left to right. The candidate range is the whole match, or the span of
    capture group `group`.
@@ -204,6 +204,9 @@ Fields: `pattern`, optional `group` (default 0), `notBefore`, `notAfter`, `requi
    empty when no letter stands there. (`version 1.2.3.4`: the word before `1` is `version`.)
 4. Output the surviving candidates in order. A rule with `trimGroups` (4.23) outputs the trimmed part of a candidate
    that fails only its `check`.
+
+`weak` (boolean, default false) changes nothing in how the rule scans or filters; it only decides whether the hits count as
+selected ranges for the `mnemonic` rule (4.25).
 
 **A `regex` rule has either a capture `group` or guards, never both.** The guarded path reports whole matches
 (it restarts one unit after a refused match, which is exact only for a fixed-length whole match), so a group
@@ -419,6 +422,33 @@ The following rule-list edits apply only in `strict`. The placeholder-brace guar
 5. Strict regex rules recognize session labels and scheme-prefixed assignments before the generic pair rules.
    Quoted session values must close on the same line. Bare session assignments keep the shared status words (4.18)
    and the literal `started`.
+6. **Secrets in prose.** Three `regex` rules (4.1), id `generic-keyword`, are **added** right after the `key-pairs` rule
+   (4.18). They find a secret that follows a secret word in a sentence without `:`, `=` or `=>`. All three take
+   capture group 1 as the range, require a unit of the class `PROSE_SIGNAL` in it (a digit or one of `! @ # $ % + ~`: the
+   value must look like a secret, so `the password field is required` stays), and drop an `isPlaceholderValue`. The
+   value is the macro `PROSE_VALUE`: 4 or more units that are not white space, `,` `;` quotes, `<` `>`, braces, brackets or
+   `\`, the last one not in `. ! ? : )`: a trailing run of `! ? . , ; : )` is not part of the value and stays
+   (`my password is hunter2!` masks `hunter2`), and the digit or symbol must stand inside the value
+   (`password is required!` stays). The words are the macro `PROSE_WORDS` (`password`, `passwd`,
+   `passphrase`, `secret`, `token`, `pin`, `api key`, `access token`, `auth token`; `api_key` and `api-key` too), in
+   any letter case.
+   - *Word and value*: `\b` word `\b`, horizontal space, then up to 3 more words of the list or `is`, `was` or `to`,
+     each followed by one horizontal space, then the value (`the password hunter2 was rejected`,
+     `my password is hunter2`, `set the password to Temp2026x`, `secret token hunter2`: a word of the list is no
+     value, so the next one can start the value).
+     The rule skips a match whose word before the label (`ignoreAfterWords` with a gap of space, tab or `-`) is
+     `time`, so `one-time password is 123-456` stays to the `otp` rule of `pii`.
+   - *Login*: `login`, `log in` or `sign in`, `with`, a user of 1 to 64 units without `/`, a `/` between horizontal
+     spaces, then the value (`login with bob / hunter2`; `login with your email / phone` stays).
+   - *Encoded assignment*: a word, preceded by a word boundary, `_` or `-`, then `%3D` or `%3A` (any case) and the
+     value as 4 or more of an unreserved unit (`A-Za-z0-9._~!*+-`) or a percent escape other than `%26`, so the
+     value stops at an encoded `&` (`token%3Dhunter2`, `DB_PASSWORD%3Dhunter2%26user%3Dbob`).
+   All three rules are **weak** (field `weak`, 4.25): their ranges redact like any other, but the mnemonic stage does
+   not take them as boundaries, so `password +abandon ability able ...` (a seed phrase after a symbol) stays one
+   phrase (4.25) and the merge of section 7 gives one placeholder over the whole run.
+   A single word with no digit or symbol after it (`password reset`), a value of 3 units or fewer (`password 12`) and
+   a mixed-case word without digit (`CorrectHorse`) stay visible. The rules run in `strict` and in `strict` with
+   `pii`; `compat` does not read them.
 
 **Superset.** For every input, the `strict` of this version redacts every range the `strict` of 0.3.0 redacted, with
 one narrow exception: where `=>` or `:=` is the separator, 0.3.0 read the `>` or `=` as the first unit of the value, so
@@ -825,6 +855,9 @@ Two-word labels admit a single space, underscore, hyphen or no separator (`seedP
 `seed-phrase`). After the label, match horizontal space, `=>`, `:=`, `:` or `=`, further horizontal space,
 and an optional opening single/double quote. The value starts after the match. A label immediately after `?` or
 `&` is in query context; do not cross the next `&` or `#` in that context. The line ends at CR/LF/U+2028/U+2029.
+Hits of a rule with the field `weak` (a boolean of `regex` rules, default false; the prose rules of 4.10 item 6) are
+not selected ranges for this purpose: they neither interrupt a word run nor end a keyed value, and the
+section 7 merge still unions them with the mnemonic hits.
 Preserve contiguous placeholders at the start; right after them, a mark that ends a sentence as above
 (`.`, `!` or `?`, then the limit or space and a non-BIP39 word) ends the value with no keyed hit, so redacted
 output stays stable. For `seed` alone, also skip
@@ -1613,9 +1646,10 @@ a `leak` entry with a narrow `case`.
 These are limits of what the rules find, not portability risks. A vector pins what is found; a gap is not a vector
 that expects the miss, so closing one later changes no existing vector.
 
-- **Secrets in prose**: a secret that stands after a word and no separator is not found (`the password hunter2 was
-  rejected`, `my password is hunter2`, `login with bob / hunter2`). `key-pairs` and the keyword rules
-  need `:`, `=` or `=>`. A URL-encoded assignment such as `token%3Dhunter2` is not decoded.
+- **Secrets in prose**: `strict` finds a secret after a secret word without a separator when the value holds a digit or
+  a symbol (4.10 item 6). A value of letters only (`my password is correcthorse`, `CorrectHorse`), of 3 units or fewer,
+  one that stands further from the word (`the password for bob is hunter2`, `the password of the admin was hunter2`),
+  and a login pair without spaces (`login with bob/hunter2`) stay visible. `compat` does not read these rules.
 - **Internationalised email addresses**: `email` is ASCII (local part and host). An address with a non-ASCII letter
   (`person@例子.测试`) or in Punycode form with a Unicode local part is not found.
 - **URL-encoded values**: `person%40example.com`, `%2B441234567890` and a code inside an encoded query value are not

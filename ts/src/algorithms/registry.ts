@@ -27,13 +27,17 @@ export const STANDARD_KINDS: KindTable = {
     'query-values': prepareQueryValues,
 };
 
-export type PreparedRule = { ruleId: string; scan: Scanner };
+export type PreparedRule = { ruleId: string; scan: Scanner; weak?: boolean };
 
-/** Every rule of the list over the text, in order, each range tagged with its rule id. */
-export function collectHits(rules: readonly PreparedRule[], text: string): Hit[] {
+/** Every rule of the list over the text, in order, each range tagged with its rule id. The hits of rules
+ *  that are not `weak` (SPEC 4.25) are also pushed to `boundary` when it is given. */
+export function collectHits(rules: readonly PreparedRule[], text: string, boundary?: Hit[]): Hit[] {
     const hits: Hit[] = [];
-    for (const { ruleId, scan } of rules) {
-        for (const range of scan(text)) hits.push({ ruleId, range });
+    for (const { ruleId, scan, weak } of rules) {
+        for (const range of scan(text)) {
+            hits.push({ ruleId, range });
+            if (weak !== true) boundary?.push({ ruleId, range });
+        }
     }
     return hits;
 }
@@ -42,6 +46,6 @@ export function prepareRules(rules: readonly Rule[], kinds: KindTable = STANDARD
     return rules.map((rule) => {
         const prepare = kinds[rule.kind];
         if (prepare === undefined) throw new Error('unknown rule kind in the spec');
-        return { ruleId: rule.id, scan: prepare(rule as never) };
+        return { ruleId: rule.id, scan: prepare(rule as never), weak: rule.weak === true };
     });
 }
