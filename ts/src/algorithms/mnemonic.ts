@@ -10,6 +10,7 @@ type MnemonicRule = Rule & { label: string; pattern: string; lineEnd: string; ga
 const COUNTS = new Set(ALGORITHMS_SPEC.mnemonic.counts);
 const MIN_WORD = Math.min(...ALGORITHMS_SPEC.mnemonic.words.map((word) => word.length));
 const MIN_COUNT = Math.min(...COUNTS);
+const MAX_COUNT = Math.max(...COUNTS);
 const MIN_PHRASE = MIN_COUNT * (MIN_WORD + 1) - 1;
 const isQuote = (unit: string | undefined): unit is '"' | "'" => unit === '"' || unit === "'";
 const isSpace = (unit: string): boolean => unit === ' ' || unit === '\t';
@@ -107,6 +108,42 @@ function ordinaryEnd(text: string, start: number, limit: number, atLabel: (at: n
     return end;
 }
 
+/** Count BIP39 words from `start` (space/tab separated) up to `cap + 1`: the count and the end. */
+function bip39Run(text: string, start: number, limit: number, cap: number): [number, number] {
+    let at = start;
+    let end = start;
+    let count = 0;
+    while (at < limit && count <= cap) {
+        const stop = wordEnd(text, at, limit);
+        if (stop === at || bip39Word(text.slice(at, stop)) === undefined) break;
+        count++;
+        end = stop;
+        at = runEnd(text, stop, isSpace, limit - stop);
+        if (at === stop) break;
+    }
+    return [count, end];
+}
+
+/**
+ * A supported-length BIP39 run that ends a sentence (`.`, `!` or `?`). The sentence after it must start with
+ * a word and not with another phrase-sized BIP39 run, or must not exist. Returns the end of the run, or -1.
+ */
+function sentenceEnd(text: string, start: number, limit: number): number {
+    const [count, end] = bip39Run(text, start, limit, MAX_COUNT);
+    const mark = end < limit ? text[end]! : '';
+    if (!COUNTS.has(count) || mark === '' || !'.!?'.includes(mark)) return -1;
+    const next = runEnd(text, end + 1, isSpace, limit - end - 1);
+    if (next >= limit) return end;
+    if (next === end + 1 || wordEnd(text, next, limit) === next) return -1;
+    return bip39Run(text, next, limit, MIN_COUNT)[0] < MIN_COUNT ? end : -1;
+}
+
+/** A sentence mark right after preserved placeholders ends the value: redacted output stays stable. */
+function marksSentence(text: string, at: number, limit: number): boolean {
+    if (!'.!?'.includes(text[at]!)) return false;
+    return at + 1 >= limit || isSpace(text[at + 1]!);
+}
+
 export function prepareMnemonic(rule: MnemonicRule) {
     const label = compile(rule.label, 'g');
     const nextLabel = compile(rule.label, 'y');
@@ -200,7 +237,9 @@ export function prepareMnemonic(rule: MnemonicRule) {
                 if (text[close] === quote) start = close + 1;
                 else start = end;
             } else if (quote === undefined && !seed && !WRAPPERS.includes(text[start]!) && plainEnd(text, start, limit) === start) {
-                let end = ordinaryEnd(text, start, limit, atLabel);
+                if (start > valueStart && marksSentence(text, start, limit)) continue;
+                const sentence = sentenceEnd(text, start, limit);
+                let end = sentence >= 0 ? sentence : ordinaryEnd(text, start, limit, atLabel);
                 const first = wordEnd(text, start, limit);
                 if (bip39Word(text.slice(start, first)) !== undefined) {
                     while (end > start && ' \t.!?…'.includes(text[end - 1]!)) end--;

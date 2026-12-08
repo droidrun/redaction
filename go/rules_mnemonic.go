@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -19,6 +20,7 @@ type mnemonicRule struct {
 	words            map[string]int
 	counts           []int
 	minCount         int
+	maxCount         int
 	minWord, maxWord int
 	minPhrase        int
 	placeholders     *placeholders
@@ -57,6 +59,7 @@ func (e *engine) newMnemonic(b *builder, raw json.RawMessage) (*mnemonicRule, er
 	}
 	for _, count := range data.Counts {
 		r.minCount = min(r.minCount, count)
+		r.maxCount = max(r.maxCount, count)
 	}
 	for index, word := range data.Words {
 		r.words[word] = index
@@ -315,6 +318,55 @@ func (r *mnemonicRule) ordinaryEnd(t *text, start, limit int) int {
 	return end
 }
 
+// bip39Run counts the BIP39 words from start, separated by spaces or tabs, up to cap+1.
+// It returns the count and the end of the last word.
+func (r *mnemonicRule) bip39Run(units []uint16, start, limit, cap int) (int, int) {
+	at, end, count := start, start, 0
+	for at < limit && count <= cap {
+		stop := r.wordEnd(units, at, limit)
+		if stop == at || !r.isBip39Word(units[at:stop]) {
+			break
+		}
+		count++
+		end = stop
+		at = runEnd(units, stop, r.gap, limit-stop)
+		if at == stop {
+			break
+		}
+	}
+	return count, end
+}
+
+// sentenceEnd returns the end of a supported-length BIP39 run that ends a sentence, or -1 (SPEC 4.25).
+func (r *mnemonicRule) sentenceEnd(units []uint16, start, limit int) int {
+	count, end := r.bip39Run(units, start, limit, r.maxCount)
+	if end >= limit || !slices.Contains(r.counts, count) {
+		return -1
+	}
+	if units[end] != '.' && units[end] != '!' && units[end] != '?' {
+		return -1
+	}
+	after := runEnd(units, end+1, r.gap, limit-end-1)
+	if after >= limit {
+		return end
+	}
+	if after == end+1 || r.wordEnd(units, after, limit) == after {
+		return -1
+	}
+	if following, _ := r.bip39Run(units, after, limit, r.minCount); following < r.minCount {
+		return end
+	}
+	return -1
+}
+
+// marksSentence reports a sentence mark right after preserved placeholders, which ends the value.
+func (r *mnemonicRule) marksSentence(units []uint16, at, limit int) bool {
+	if units[at] != '.' && units[at] != '!' && units[at] != '?' {
+		return false
+	}
+	return at+1 >= limit || r.gap.has(units[at+1])
+}
+
 func mnemonicJSONNonString(raw string) bool {
 	if digitSet.has(uint16(raw[0])) || raw[0] == '{' || raw[0] == '-' {
 		return true
@@ -440,7 +492,13 @@ func (r *mnemonicRule) scan(t *text, selected []hit) []span {
 				start = close + 1
 			}
 		case loc[4] < 0 && !isSeed && !mnemonicStructure(units[start]) && r.plainEnd(units, start, limit) == start:
-			end := r.ordinaryEnd(t, start, limit)
+			if start > valueStart && r.marksSentence(units, start, limit) {
+				continue
+			}
+			end := r.sentenceEnd(units, start, limit)
+			if end < 0 {
+				end = r.ordinaryEnd(t, start, limit)
+			}
 			if r.isBip39Word(units[start:r.wordEnd(units, start, limit)]) {
 				for end > start && (r.gap.has(units[end-1]) || mnemonicPunctuation(units[end-1])) {
 					end--

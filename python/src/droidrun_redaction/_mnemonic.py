@@ -131,6 +131,41 @@ def _ordinary_end(text: str, start: int, limit: int, label: re.Pattern[str]) -> 
     return end
 
 
+def _bip39_run(text: str, start: int, limit: int, cap: int) -> tuple[int, int]:
+    """Count BIP39 words from `start` (space/tab separated) up to `cap + 1`: the count and the end."""
+    at = end = start
+    count = 0
+    while at < limit and count <= cap:
+        stop = _word_end(text, at, limit)
+        if stop == at or fold_lower(text[at:stop]) not in BIP39_WORDS:
+            break
+        count += 1
+        end = stop
+        at = run_end(_SPACE, text, stop, limit - stop)
+        if at == stop:
+            break
+    return count, end
+
+
+def _sentence_end(text: str, start: int, limit: int, counts: frozenset[int]) -> int:
+    """End of a supported-length BIP39 run that ends a sentence, or -1 (SPEC 4.25)."""
+    count, end = _bip39_run(text, start, limit, max(counts))
+    mark = text[end] if end < limit else ""
+    if count not in counts or not mark or mark not in ".!?":
+        return -1
+    after = run_end(_SPACE, text, end + 1, limit - end - 1)
+    if after >= limit:
+        return end
+    if after == end + 1 or _word_end(text, after, limit) == after:
+        return -1
+    return end if _bip39_run(text, after, limit, min(counts))[0] < min(counts) else -1
+
+
+def _marks_sentence(text: str, at: int, limit: int) -> bool:
+    """A sentence mark right after preserved placeholders ends the value: redacted output stays stable."""
+    return text[at] in ".!?" and (at + 1 >= limit or text[at + 1] in " \t")
+
+
 def prepare_mnemonic(
     rule: dict[str, Any],
 ) -> Callable[[str, tuple[Range, ...], JsonText | None], list[Range]]:
@@ -211,7 +246,10 @@ def prepare_mnemonic(
                     parts.append((start, trimmed))
                 start = close + 1 if closed else end
             elif quote is None and not seed and text[start] not in _STRUCTURAL_GAPS and _plain_end(text, start, limit) == start:
-                end = _ordinary_end(text, start, limit, label)
+                if start > value_start and _marks_sentence(text, start, limit):
+                    continue
+                sentence = _sentence_end(text, start, limit, counts)
+                end = sentence if sentence >= 0 else _ordinary_end(text, start, limit, label)
                 if fold_lower(text[start:_word_end(text, start, limit)]) in BIP39_WORDS:
                     while end > start and text[end - 1] in " \t" + _PUNCTUATION:
                         end -= 1

@@ -1,4 +1,215 @@
 {
   "baseline": "v0.5.0",
-  "entries": []
+  "entries": [
+    {
+      "class": "leak",
+      "mode": "compat",
+      "case": "vector:keywords:a keyed phrase keeps a following German sentence",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "compat",
+      "case": "json-property:vector-string:keywords:a keyed phrase keeps a following German sentence",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "compat",
+      "case": "matrix:keywords:a keyed phrase keeps a following German sentence:*",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "compat",
+      "case": "vector:keywords:a keyed phrase keeps a following English sentence",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "compat",
+      "case": "json-property:vector-string:keywords:a keyed phrase keeps a following English sentence",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "compat",
+      "case": "matrix:keywords:a keyed phrase keeps a following English sentence:*",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "compat",
+      "case": "vector:keywords:a keyed phrase keeps a sentence after an exclamation mark",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "compat",
+      "case": "json-property:vector-string:keywords:a keyed phrase keeps a sentence after an exclamation mark",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "compat",
+      "case": "matrix:keywords:a keyed phrase keeps a sentence after an exclamation mark:*",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "compat",
+      "case": "vector:keywords:a keyed phrase keeps a sentence of BIP39 words after a question mark",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "compat",
+      "case": "json-property:vector-string:keywords:a keyed phrase keeps a sentence of BIP39 words after a question mark",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "compat",
+      "case": "matrix:keywords:a keyed phrase keeps a sentence of BIP39 words after a question mark:*",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "compat",
+      "case": "vector:keywords:a keyed 15-word phrase keeps a following sentence",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "compat",
+      "case": "json-property:vector-string:keywords:a keyed 15-word phrase keeps a following sentence",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "compat",
+      "case": "matrix:keywords:a keyed 15-word phrase keeps a following sentence:*",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "compat",
+      "case": "vector:keywords:a keyed phrase keeps a short BIP39 word run after the sentence end",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "compat",
+      "case": "json-property:vector-string:keywords:a keyed phrase keeps a short BIP39 word run after the sentence end",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "compat",
+      "case": "matrix:keywords:a keyed phrase keeps a short BIP39 word run after the sentence end:*",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "compat",
+      "case": "vector:keywords:a keyed phrase keeps a sentence in a JSON string",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "compat",
+      "case": "matrix:keywords:a keyed phrase keeps a sentence in a JSON string:*",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "compat",
+      "case": "vector-469",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "compat",
+      "case": "vector-470",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "compat",
+      "case": "vector-471",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "compat",
+      "case": "vector-472",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "compat",
+      "case": "vector-473",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "compat",
+      "case": "vector-474",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "compat",
+      "case": "vector-479",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "compat",
+      "case": "json-property:vector-string:keywords:a keyed phrase keeps a sentence in a JSON string",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "strict",
+      "case": "vector-469",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "strict",
+      "case": "vector-470",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "strict",
+      "case": "vector-471",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "strict",
+      "case": "vector-472",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "strict",
+      "case": "vector-473",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "strict",
+      "case": "vector-474",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "leak",
+      "mode": "strict",
+      "case": "vector-479",
+      "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    }
+  ]
 }
