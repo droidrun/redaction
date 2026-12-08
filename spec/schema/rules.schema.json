@@ -204,6 +204,17 @@
                   "run",
                   "code"
                 ]
+              },
+              "trimGroups": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["separatorClass", "leadClass", "minDigits", "maxDigits"],
+                "properties": {
+                  "separatorClass": {"type": "string", "minLength": 1},
+                  "leadClass": {"type": "string", "minLength": 1},
+                  "minDigits": {"type": "integer", "minimum": 1},
+                  "maxDigits": {"type": "integer", "minimum": 1}
+                }
               }
             }
           },

@@ -43,7 +43,7 @@ from ._runs import (
 from ._spec import KEYS, RULES, SpecError
 
 Scanner = Callable[[str], list[Range]]
-Filter = Callable[[str, Range, Range], bool]
+Filter = Callable[..., bool]
 _STATUS_WORDS = frozenset(RULES["statusWords"])
 _TWO_ASCII_DIGITS = re.compile(r"[0-9][A-Z0-9]*[0-9]")
 _TWO_ASCII_CAPITALS = re.compile(r"[A-Z][A-Z0-9]*[A-Z]")
@@ -159,6 +159,43 @@ def _is_date(value: str, text: str, end: int) -> bool:
     )
 
 
+def _prepare_trim(rule: dict[str, Any]) -> Callable[[str, Range], Range | None]:
+    """The longest part of a failed candidate, cut at group separators, that has a lead, enough digits and
+    passes the check (SPEC 4.1 `trimGroups`): the digits in descending order, then the leftmost."""
+    spec = rule["trimGroups"]
+    is_separator = char_test(spec["separatorClass"])
+    is_lead = char_test(spec["leadClass"])
+    passes_check = _prepare_check(rule)
+
+    def trim(text: str, span: Range) -> Range | None:
+        start, end = span
+        starts = [start]
+        ends: list[int] = []
+        digits_before = [0]
+        for at in range(start, end):
+            separator = is_separator(text[at])
+            digits_before.append(digits_before[-1] + (0 if separator else 1))
+            if separator:
+                ends.append(at)
+                starts.append(at + 1)
+        ends.append(end)
+        best: Range | None = None
+        best_digits = 0
+        for first in starts:
+            for last in ends:
+                if last <= first or (first == start and last == end):
+                    continue
+                digits = digits_before[last - start] - digits_before[first - start]
+                if digits < spec["minDigits"] or digits > spec["maxDigits"] or digits <= best_digits:
+                    continue
+                if is_lead(text[first]) and passes_check(text[first:last]):
+                    best = (first, last)
+                    best_digits = digits
+        return best
+
+    return trim
+
+
 def _prepare_filter(rule: dict[str, Any]) -> Filter:
     """The filters of SPEC 4.1 step 3: `passes(text, candidate, whole match)`."""
     has_class = contains_test(rule["requireClass"]) if "requireClass" in rule else None
@@ -173,7 +210,7 @@ def _prepare_filter(rule: dict[str, Any]) -> Filter:
     numeric_edges = rule.get("numericEdges")
     ignore_date = rule.get("ignoreDate") is True
 
-    def passes(text: str, span: Range, whole: Range) -> bool:
+    def passes(text: str, span: Range, whole: Range, with_check: bool = True) -> bool:
         start, end = span
         value = text[start:end]
         if has_class is not None and not has_class(value):
@@ -190,7 +227,7 @@ def _prepare_filter(rule: dict[str, Any]) -> Filter:
             return False
         if ignore_date and _is_date(value, text, end):
             return False
-        if not passes_check(value):
+        if with_check and not passes_check(value):
             return False
         return not (drops_placeholder and is_placeholder_value(text, start, end))
 
@@ -244,7 +281,22 @@ def prepare_regex(rule: dict[str, Any]) -> Scanner:
     is_guarded = "notBefore" in rule or "notAfter" in rule
     scan = _prepare_guarded(rule) if is_guarded else _prepare_group(rule)
     passes = _prepare_filter(rule)
-    return lambda text: [span for span, whole in scan(text) if passes(text, span, whole)]
+    if "trimGroups" not in rule:
+        return lambda text: [span for span, whole in scan(text) if passes(text, span, whole)]
+    trim = _prepare_trim(rule)
+
+    def scan_trimmed(text: str) -> list[Range]:
+        ranges: list[Range] = []
+        for span, whole in scan(text):
+            if passes(text, span, whole):
+                ranges.append(span)
+            elif passes(text, span, whole, False):
+                part = trim(text, span)
+                if part is not None:
+                    ranges.append(part)
+        return ranges
+
+    return scan_trimmed
 
 
 def prepare_cookie_lines(rule: dict[str, Any]) -> Scanner:

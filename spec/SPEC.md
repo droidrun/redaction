@@ -174,7 +174,7 @@ Rule kinds. `P` is the expanded pattern text; `scan(P)` is the global search of 
 
 Fields: `pattern`, optional `group` (default 0), `notBefore`, `notAfter`, `requireClass`,
 `requireLiteral`, `dropPlaceholder`, `ignoreEquals`, `ignoreStatusWords`, `ignoreSuffixes`, `ignoreAfterWords` with `afterGapClass`, `ignoreAfterLabels`,
-`ignoreBeforeClass`, `ignoreAfterClass`, `numericEdges`, `ignoreDate`, `check` with `minColons`.
+`ignoreBeforeClass`, `ignoreAfterClass`, `numericEdges`, `ignoreDate`, `check` with `minColons`, `trimGroups` (4.23).
 
 1. Find matches of `pattern` left to right. The candidate range is the whole match, or the span of
    capture group `group`.
@@ -202,7 +202,8 @@ Fields: `pattern`, optional `group` (default 0), `notBefore`, `notAfter`, `requi
    the length of the maximal run of units of `afterGapClass` (none when the field is absent) that ends at `s`, and
    the word be the maximal run of ASCII letters `A-Z a-z` that ends at `g`, lower-cased (`lower`, section 3). It is
    empty when no letter stands there. (`version 1.2.3.4`: the word before `1` is `version`.)
-4. Output the surviving candidates in order.
+4. Output the surviving candidates in order. A rule with `trimGroups` (4.23) outputs the trimmed part of a candidate
+   that fails only its `check`.
 
 **A `regex` rule has either a capture `group` or guards, never both.** The guarded path reports whole matches
 (it restarts one unit after a refused match, which is exact only for a fixed-length whole match), so a group
@@ -776,6 +777,15 @@ codes are not OTPs. A code under a parsed `otp` key is the key rule's business, 
 
 A bare candidate has 13–19 ASCII digits, starts with `[2-6]`, and may have one group separator between digits: the
 macro `GROUP_SEP` (ASCII space, U+00A0, U+202F, `.` or `-`).
+
+**Trimming (`trimGroups`).** A candidate can swallow digits that belong to the text around a card (`card
+4111111111111111 1 USD`: the pattern takes ` 1` too, the 17 digits fail Luhn). When a candidate passes every filter but
+`check` and fails the check, the rule tries its parts: the ranges that start at the candidate start or right after a
+separator unit (`separatorClass`) inside it and end at the candidate end or right before one, except the whole
+candidate. A part counts when its first unit is in `leadClass`, it holds `minDigits` to `maxDigits` digits (13 to 19,
+the separators do not count) and it passes `check`. The part with the most digits wins, the leftmost on a tie, and it is
+the only hit of that candidate. The other filters are not applied to the part: the candidate passed them, and the cut
+sits on a separator. The text around the part stays (`card [REDACTED:card] 1 USD`, `2 [REDACTED:card]`).
 The lead-digit restriction avoids treating some timestamps and identifiers as cards; it does not validate issuers.
 Use `numericEdges: run`, the preceding-word exclusions (including `imei`, `id` and `trace`), and the `luhn`
 check (5.9). Only the candidate is masked. Card numbers are financial PII, so this is opt-in like other bare identifiers.

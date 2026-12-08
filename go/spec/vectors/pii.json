@@ -1012,6 +1012,14 @@
     {"name": "compact numbers: German long decimal, no Luhn (pii)", "input": "total 2.345.678.901.234.567 EUR", "opts": {"pii": true}, "expected": "total 2.345.678.901.234.567 EUR"},
     {"name": "compact numbers: phone label and a date (pii)", "input": "phone: 2026-12-08", "opts": {"pii": true}, "expected": "phone: 2026-12-08"},
     {"name": "compact numbers: card after order stays (pii)", "input": "payment for order 4111111111111111", "opts": {"pii": true}, "expected": "payment for order 4111111111111111"},
-    {"name": "compact numbers: card groups on separate lines (pii)", "input": "card 4111\n1111\n1111\n1111 ok", "opts": {"pii": true}, "expected": "card 4111\n1111\n1111\n1111 ok"}
+    {"name": "compact numbers: card groups on separate lines (pii)", "input": "card 4111\n1111\n1111\n1111 ok", "opts": {"pii": true}, "expected": "card 4111\n1111\n1111\n1111 ok"},
+    {"name": "card trim: a following group after a space", "input": "card 4111111111111111 1 USD", "opts": {"pii": true}, "expected": "card [REDACTED:card] 1 USD"},
+    {"name": "card trim: a following group after a space (strict)", "input": "card 4111111111111111 1 USD", "mode": "strict", "opts": {"pii": true}, "expected": "card [REDACTED:card] 1 USD"},
+    {"name": "card trim: a following group after a narrow nonbreaking space", "input": "card 4111111111111111\u202f1 USD", "opts": {"pii": true}, "expected": "card [REDACTED:card]\u202f1 USD"},
+    {"name": "card trim: a following group after a narrow nonbreaking space (strict)", "input": "card 4111111111111111\u202f1 USD", "mode": "strict", "opts": {"pii": true}, "expected": "card [REDACTED:card]\u202f1 USD"},
+    {"name": "card trim: a following group after a dot", "input": "card 4111111111111111.1 USD", "opts": {"pii": true}, "expected": "card [REDACTED:card].1 USD"},
+    {"name": "card trim: a following group after a dot (strict)", "input": "card 4111111111111111.1 USD", "mode": "strict", "opts": {"pii": true}, "expected": "card [REDACTED:card].1 USD"},
+    {"name": "card trim: a leading group before the card", "input": "2 4111111111111111", "opts": {"pii": true}, "expected": "2 [REDACTED:card]"},
+    {"name": "card trim: a leading group before the card (strict)", "input": "2 4111111111111111", "mode": "strict", "opts": {"pii": true}, "expected": "2 [REDACTED:card]"}
   ]
 }

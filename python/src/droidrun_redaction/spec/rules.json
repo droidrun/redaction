@@ -585,7 +585,7 @@
       ]
     },
     {"id": "iban", "kind": "iban", "pattern": "\\b[A-Za-z]{2}[0-9]{2}", "groupClass": "[{{GROUP_SEP}}]"},
-    {"id": "card", "kind": "regex", "pattern": "\\b[2-6](?:[{{GROUP_SEP}}]?[0-9]){12,18}\\b", "check": "luhn", "numericEdges": "run", "ignoreAfterWords": ["order", "invoice", "version", "build", "timestamp", "port", "imei", "id", "trace"], "ignoreAfterLabels": ["invoice number"], "afterGapClass": "[ \t:=#]"},
+    {"id": "card", "kind": "regex", "pattern": "\\b[2-6](?:[{{GROUP_SEP}}]?[0-9]){12,18}\\b", "check": "luhn", "numericEdges": "run", "ignoreAfterWords": ["order", "invoice", "version", "build", "timestamp", "port", "imei", "id", "trace"], "ignoreAfterLabels": ["invoice number"], "afterGapClass": "[ \t:=#]", "trimGroups": {"separatorClass": "[{{GROUP_SEP}}]", "leadClass": "[2-6]", "minDigits": 13, "maxDigits": 19}},
     {"id": "phone", "kind": "regex", "pattern": "\\b00[1-9](?:[ .-]?[0-9]){7,14}\\b{{PHONE_EXT}}", "numericEdges": "run", "ignoreAfterLabels": ["device id", "device ids"], "ignoreAfterWords": ["order", "invoice", "version", "build", "timestamp", "port"], "afterGapClass": "[ \t:=#]"},
     {"id": "phone", "kind": "regex", "pattern": "\\b(?:0(?:30|40|69|89)|0(?:2[0-9]|3[3-9]|4[1-9]|5[0-9]|6[0-8]|7[0-9]|8[0-8]|9[0-9])[0-9]{1,2})[ -][1-9][0-9]{5,8}\\b{{PHONE_EXT}}", "numericEdges": "run", "ignoreAfterWords": ["order", "invoice", "version", "build", "timestamp", "port"], "afterGapClass": "[ \t:=#]"},
     {"id": "phone", "kind": "regex", "pattern": "\\b(?:015[0-9]|01[67][0-9])[ -][0-9]{7,8}\\b{{PHONE_EXT}}", "numericEdges": "run", "ignoreAfterWords": ["order", "invoice", "version", "build", "timestamp", "port"], "afterGapClass": "[ \t:=#]"},

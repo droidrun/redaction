@@ -306,6 +306,42 @@
       "mode": "compat",
       "case": "*:pii:iban: narrow-nonbreaking-space grouped*",
       "reason": "An IBAN grouped with nonbreaking spaces or dots is masked whole with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-348",
+      "reason": "A card number next to a further digit group is masked again when the longer candidate fails Luhn, with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-352",
+      "reason": "A card number next to a further digit group is masked again when the longer candidate fails Luhn, with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-354",
+      "reason": "A card number next to a further digit group is masked again when the longer candidate fails Luhn, with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "*:pii:card trim: a following group after a space*",
+      "reason": "A card number next to a further digit group is masked again when the longer candidate fails Luhn, with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "*:pii:card trim: a following group after a dot*",
+      "reason": "A card number next to a further digit group is masked again when the longer candidate fails Luhn, with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "*:pii:card trim: a leading group before the card*",
+      "reason": "A card number next to a further digit group is masked again when the longer candidate fails Luhn, with the pii option."
     }
   ]
 }
