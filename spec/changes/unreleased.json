@@ -150,6 +150,162 @@
       "mode": "strict",
       "case": "vector-479",
       "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-299",
+      "reason": "A compact national phone number after a phone label is masked as a phone number with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-302",
+      "reason": "A compact national phone number after a phone label is masked as a phone number with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-305",
+      "reason": "A compact national phone number after a phone label is masked as a phone number with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-308",
+      "reason": "A compact national phone number after a phone label is masked as a phone number with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-311",
+      "reason": "A compact national phone number after a phone label is masked as a phone number with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-314",
+      "reason": "A compact national phone number after a phone label is masked as a phone number with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-317",
+      "reason": "A compact national phone number after a phone label is masked as a phone number with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-320",
+      "reason": "A card number grouped with nonbreaking spaces or dots is masked whole with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-323",
+      "reason": "A card number grouped with nonbreaking spaces or dots is masked whole with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-326",
+      "reason": "A card number grouped with nonbreaking spaces or dots is masked whole with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-329",
+      "reason": "An IBAN grouped with nonbreaking spaces or dots is masked whole with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-332",
+      "reason": "An IBAN grouped with nonbreaking spaces or dots is masked whole with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-335",
+      "reason": "An IBAN grouped with nonbreaking spaces or dots is masked whole with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "*:pii:compact phone: labelled with a colon*",
+      "reason": "A compact national phone number after a phone label is masked as a phone number with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "*:pii:compact phone: Tel. with a dot*",
+      "reason": "A compact national phone number after a phone label is masked as a phone number with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "*:pii:compact phone: label and equals sign*",
+      "reason": "A compact national phone number after a phone label is masked as a phone number with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "*:pii:compact phone: call*",
+      "reason": "A compact national phone number after a phone label is masked as a phone number with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "*:pii:compact phone: Handy*",
+      "reason": "A compact national phone number after a phone label is masked as a phone number with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "*:pii:compact phone: label with number word*",
+      "reason": "A compact national phone number after a phone label is masked as a phone number with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "*:pii:compact phone: extension*",
+      "reason": "A compact national phone number after a phone label is masked as a phone number with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "*:pii:card: dot-grouped*",
+      "reason": "A card number grouped with nonbreaking spaces or dots is masked whole with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "*:pii:card: nonbreaking-space grouped*",
+      "reason": "A card number grouped with nonbreaking spaces or dots is masked whole with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "*:pii:card: narrow-nonbreaking-space grouped*",
+      "reason": "A card number grouped with nonbreaking spaces or dots is masked whole with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "*:pii:iban: nonbreaking-space grouped*",
+      "reason": "An IBAN grouped with nonbreaking spaces or dots is masked whole with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "*:pii:iban: dot-grouped*",
+      "reason": "An IBAN grouped with nonbreaking spaces or dots is masked whole with the pii option."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "*:pii:iban: narrow-nonbreaking-space grouped*",
+      "reason": "An IBAN grouped with nonbreaking spaces or dots is masked whole with the pii option."
     }
   ]
 }

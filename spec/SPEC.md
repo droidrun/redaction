@@ -689,8 +689,16 @@ Three additional entries scan before the five original patterns:
 These three entries use `numericEdges: run` and the preceding-word exclusions in `rules.json` (`order`, `invoice`,
 `version`, `build`, `timestamp`, `port`). The international `00` entry also excludes the explicit labels
 `device id` and `device ids` (`ignoreAfterLabels`, 4.1); the label must precede the candidate directly, not just
-the first item in a list. Compact national numbers are still not found. Dates, times and
+the first item in a list. Dates, times and
 versions such as `2026-11-19 10:00:59` and `v0.3.0` are not new phone forms.
+
+A **labelled compact number** has no separators and a label in front: the macro `PHONE_LABEL` (`phone number`,
+`mobile number`, `phone no`, `phone`, `telephone`, `mobile`, `cell`, `tel`, `handy`, `mobil`, `telefon`, `call`, either
+case of the ASCII letters), an optional `.`, then 1 to 4 units of horizontal whitespace, `:` or `=`, then 7 to 15 ASCII
+digits (the national number, with or without a leading `0`) and a word boundary, with the optional `PHONE_EXT`. The
+range is capture group 1 and uses `numericEdges: code` (5.9). The same digits without a label stay (`created
+1733600000`, `build 4155550123`, `id: 4155550123`), and so does a labelled value that is not 7 to 15 digits (`phone:
+2026-12-08`).
 
 ### 4.21 `ip`
 
@@ -766,7 +774,8 @@ codes are not OTPs. A code under a parsed `otp` key is the key rule's business, 
 
 ### 4.23 `card`
 
-A bare candidate has 13–19 ASCII digits, starts with `[2-6]`, and may have one ASCII space or hyphen between digits.
+A bare candidate has 13–19 ASCII digits, starts with `[2-6]`, and may have one group separator between digits: the
+macro `GROUP_SEP` (ASCII space, U+00A0, U+202F, `.` or `-`).
 The lead-digit restriction avoids treating some timestamps and identifiers as cards; it does not validate issuers.
 Use `numericEdges: run`, the preceding-word exclusions (including `imei`, `id` and `trace`), and the `luhn`
 check (5.9). Only the candidate is masked. Card numbers are financial PII, so this is opt-in like other bare identifiers.
@@ -777,8 +786,8 @@ Use the ISO 13616 country lengths pinned in `algorithms.json` (`ibanLengths`; co
 [IBAN registry](https://www.swift.com/standards/data-standards/iban-international-bank-account-number) as of May 2026).
 Scan the `iban` rule's four-unit lead: ASCII word boundary, two ASCII letters and two
 ASCII digits. The unit before the lead cannot be `-` or `.`. Uppercase the two ASCII letters to look up the exact
-compact length `n`; if there is none, skip this lead. If the next unit is ASCII space or hyphen, require exactly
-one of that same separator before each successive group of four alphanumeric units (the final group may be
+compact length `n`; if there is none, skip this lead. If the next unit is in the rule's `groupClass` (the macro
+`GROUP_SEP`: ASCII space, U+00A0, U+202F, `.` or `-`), require exactly one of that same separator before each successive group of four alphanumeric units (the final group may be
 shorter, according to `n`).
 Otherwise consume `n - 4` contiguous ASCII alphanumeric units. Require end of text or a unit outside `[A-Za-z0-9_]` after
 the last unit. After each lead, resume immediately after its four units, regardless of checksum: a valid IBAN
@@ -1489,8 +1498,8 @@ that expects the miss, so closing one later changes no existing vector.
   decoded by the `pii` rules (the `key-context` rule decodes only the names of query parameters and one level of a nested
   query, 4.9).
 - **Email local parts** longer than 64 units: the match starts 64 units before the `@`; what stands before is left.
-- **Phone numbers**: supported forms are in 4.20; compact national numbers (`4155550123`) and shapes outside
-  those bounds still miss. Combining a parenthesized trunk prefix with double spaces may miss.
+- **Phone numbers**: supported forms are in 4.20; a compact national number (`4155550123`) is found only after a phone
+  label, so it misses without one, and shapes outside those bounds still miss. Combining a parenthesized trunk prefix with double spaces may miss.
 - **IPv4** needs four groups with word boundaries: some version strings still look like addresses. Bare
   `fe80::1` and `::1` without brackets or zones still miss; IPv4 tails are not part of the IPv6 match.
 - **OTP codes** need a supported context (4.22). Digits alone in a table cell and unsupported words or brands miss.
@@ -1503,8 +1512,8 @@ that expects the miss, so closing one later changes no existing vector.
   space after the closing quote. Following keys in valid whole JSON are protected.
 - **Escaped JSON mnemonic labels** such as `\"mnemonic\":\"pipe hour maid\"` are not recognized as
   keyed labels in raw text. Parse or decode the payload before redacting if those labels must be checked.
-- **Card and IBAN formatting**: groups separated by nonbreaking spaces, dots or line breaks may stay partly or
-  fully visible. The card rule skips numbers after `order`, so `payment for order 4111111111111111` stays visible
+- **Card and IBAN formatting**: groups separated by line breaks may stay partly or fully visible. A dot-grouped
+  number of 13 to 19 digits that passes Luhn is a card, even if it is a number in German notation. The card rule skips numbers after `order`, so `payment for order 4111111111111111` stays visible
   even though the number passes Luhn.
 - **Localized password keys**: only the listed exact names are guaranteed. Compound keys (`DB_PASSWORT`,
   `neuesPasswort`) and ASCII spellings (`haslo`, `sifre`, `contrasena`) may miss.
@@ -1528,7 +1537,7 @@ that expects the miss, so closing one later changes no existing vector.
   a phone number (a `+` and 8 digits); the Bearer credential of `strict` takes everything up to whitespace or a quote, so
   `Bearer abc)` takes the parenthesis.
 - **Known misses** (also not fixed here): `config['password'] = 'x'` (the key is in quotes and brackets); a YAML block scalar (`password: |` and
-  the indented lines after it); an unseparated number such as `4155550123`; the version word
+  the indented lines after it); an unseparated number such as `4155550123` without a phone label; the version word
   list of 4.21 is not exhaustive (`ios: 10.0.0.1` with a colon is kept, `release 1.2.3.4` is not).
 - **Template values**: `password="{hunter2}"` is redacted up to the closing brace (`{hunter2`), as in 0.3.0: the unquoted
   pair rule stops at a brace, and the quoted `{hunter2}` alone would be a stand-in (5.5).
