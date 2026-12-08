@@ -342,6 +342,750 @@
       "mode": "compat",
       "case": "*:pii:card trim: a leading group before the card*",
       "reason": "A card number next to a further digit group is masked again when the longer candidate fails Luhn, with the pii option."
+    },
+    {
+      "class": "relabelled",
+      "mode": "compat",
+      "case": "json-property:vector-string:pii:address fix: a seed phrase after the label is masked whole (compat)",
+      "reason": "With pii, a seed phrase after an address label is now masked as address (it was masked as mnemonic without the address rule)."
+    },
+    {
+      "class": "relabelled",
+      "mode": "compat",
+      "case": "matrix:pii:address fix: a seed phrase after the label is masked whole (compat):*",
+      "reason": "With pii, a seed phrase after an address label is now masked as address (it was masked as mnemonic without the address rule)."
+    },
+    {
+      "class": "relabelled",
+      "mode": "compat",
+      "case": "pii-503",
+      "reason": "With pii, a seed phrase after an address label is now masked as address (it was masked as mnemonic without the address rule)."
+    },
+    {
+      "class": "relabelled",
+      "mode": "compat",
+      "case": "vector:pii:address fix: a seed phrase after the label is masked whole (compat)",
+      "reason": "With pii, a seed phrase after an address label is now masked as address (it was masked as mnemonic without the address rule)."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "json-property:vector-string:pii:address fix: a value longer than 200 units is masked whole (compat)",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "json-property:vector-string:pii:address fix: an unterminated quote masks to the end of the line (compat)",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "json-property:vector-string:pii:address fix: escaped double quotes stay inside the value (compat)",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "json-property:vector-string:pii:address fix: escaped quotes in a JSON text value (compat)",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "json-property:vector-string:pii:address fix: escaped single quotes stay inside the value (compat)",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "json-property:vector-string:pii:address: * (compat)",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "json-property:vector-string:pii:an IMEI after its label is no card but an imei (compat)",
+      "reason": "With pii, an IMEI (15 digits with a valid check digit, or 14 digits after an IMEI label) is now masked as imei."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "json-property:vector-string:pii:dob: * (compat)",
+      "reason": "With pii, a date after a birth-date label is now masked as dob."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "json-property:vector-string:pii:geo fix: longitude below one degree (compat)",
+      "reason": "With pii, a latitude and longitude pair with at least four decimals each, one of them 1 or more, is now masked as geo."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "json-property:vector-string:pii:geo fix: more than 15 decimals (compat)",
+      "reason": "With pii, a latitude and longitude pair with at least four decimals each, one of them 1 or more, is now masked as geo."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "json-property:vector-string:pii:geo fix: negative latitude below one degree (compat)",
+      "reason": "With pii, a latitude and longitude pair with at least four decimals each, one of them 1 or more, is now masked as geo."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "json-property:vector-string:pii:geo: * (compat)",
+      "reason": "With pii, a latitude and longitude pair with at least four decimals each, one of them 1 or more, is now masked as geo."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "json-property:vector-string:pii:imei: * (compat)",
+      "reason": "With pii, an IMEI (15 digits with a valid check digit, or 14 digits after an IMEI label) is now masked as imei."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "json-property:vector-string:pii:ip kept: mac address is no ip but a mac",
+      "reason": "With pii, a MAC address (exactly six pairs or three groups of four, not the all-zero or the broadcast address) is now masked as mac."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "json-property:vector-string:pii:mac fix: a number column after the address (compat)",
+      "reason": "With pii, a MAC address (exactly six pairs or three groups of four, not the all-zero or the broadcast address) is now masked as mac."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "json-property:vector-string:pii:mac fix: hash names before the address (compat)",
+      "reason": "With pii, a MAC address (exactly six pairs or three groups of four, not the all-zero or the broadcast address) is now masked as mac."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "json-property:vector-string:pii:mac: * (compat)",
+      "reason": "With pii, a MAC address (exactly six pairs or three groups of four, not the all-zero or the broadcast address) is now masked as mac."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "json-property:vector-string:pii:order: geo wins over address on the same range (compat)",
+      "reason": "With pii, a latitude and longitude pair with at least four decimals each, one of them 1 or more, is now masked as geo."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "json-property:vector-string:pii:order: phone and imei side by side (compat)",
+      "reason": "With pii, an IMEI (15 digits with a valid check digit, or 14 digits after an IMEI label) is now masked as imei."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "json-property:vector-string:pii:ssn: * (compat)",
+      "reason": "With pii, a US Social Security number is now masked as ssn."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "json-text-618",
+      "reason": "With pii, an IMEI (15 digits with a valid check digit, or 14 digits after an IMEI label) is now masked as imei."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "json-text-674",
+      "reason": "With pii, an IMEI (15 digits with a valid check digit, or 14 digits after an IMEI label) is now masked as imei."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "matrix:pii:address fix: a seed phrase after the label is masked whole (compat):*",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "matrix:pii:address fix: a value longer than 200 units is masked whole (compat):*",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "matrix:pii:address fix: an unterminated quote masks to the end of the line (compat):*",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "matrix:pii:address fix: escaped double quotes stay inside the value (compat):*",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "matrix:pii:address fix: escaped quotes in a JSON text value (compat):*",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "matrix:pii:address fix: escaped single quotes stay inside the value (compat):*",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "matrix:pii:address: *(compat):*",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "matrix:pii:an IMEI after its label is no card but an imei (compat):*",
+      "reason": "With pii, an IMEI (15 digits with a valid check digit, or 14 digits after an IMEI label) is now masked as imei."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "matrix:pii:dob: *(compat):*",
+      "reason": "With pii, a date after a birth-date label is now masked as dob."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "matrix:pii:geo fix: longitude below one degree (compat):*",
+      "reason": "With pii, a latitude and longitude pair with at least four decimals each, one of them 1 or more, is now masked as geo."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "matrix:pii:geo fix: more than 15 decimals (compat):*",
+      "reason": "With pii, a latitude and longitude pair with at least four decimals each, one of them 1 or more, is now masked as geo."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "matrix:pii:geo fix: negative latitude below one degree (compat):*",
+      "reason": "With pii, a latitude and longitude pair with at least four decimals each, one of them 1 or more, is now masked as geo."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "matrix:pii:geo: *(compat):*",
+      "reason": "With pii, a latitude and longitude pair with at least four decimals each, one of them 1 or more, is now masked as geo."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "matrix:pii:imei: *(compat):*",
+      "reason": "With pii, an IMEI (15 digits with a valid check digit, or 14 digits after an IMEI label) is now masked as imei."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "matrix:pii:ip kept: mac address is no ip but a mac:*",
+      "reason": "With pii, a MAC address (exactly six pairs or three groups of four, not the all-zero or the broadcast address) is now masked as mac."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "matrix:pii:mac fix: a number column after the address (compat):*",
+      "reason": "With pii, a MAC address (exactly six pairs or three groups of four, not the all-zero or the broadcast address) is now masked as mac."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "matrix:pii:mac fix: hash names before the address (compat):*",
+      "reason": "With pii, a MAC address (exactly six pairs or three groups of four, not the all-zero or the broadcast address) is now masked as mac."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "matrix:pii:mac: *(compat):*",
+      "reason": "With pii, a MAC address (exactly six pairs or three groups of four, not the all-zero or the broadcast address) is now masked as mac."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "matrix:pii:order: an email under an address label keeps the email id (compat):*",
+      "reason": "With pii, an email under an address label now also hides the rest of the line, a closing quote included."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "matrix:pii:order: geo wins over address on the same range (compat):*",
+      "reason": "With pii, a latitude and longitude pair with at least four decimals each, one of them 1 or more, is now masked as geo."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "matrix:pii:order: phone and imei side by side (compat):*",
+      "reason": "With pii, an IMEI (15 digits with a valid check digit, or 14 digits after an IMEI label) is now masked as imei."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "matrix:pii:ssn: *(compat):*",
+      "reason": "With pii, a US Social Security number is now masked as ssn."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-232",
+      "reason": "With pii, an IMEI (15 digits with a valid check digit, or 14 digits after an IMEI label) is now masked as imei."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-356",
+      "reason": "With pii, an IMEI (15 digits with a valid check digit, or 14 digits after an IMEI label) is now masked as imei."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-359",
+      "reason": "With pii, an IMEI (15 digits with a valid check digit, or 14 digits after an IMEI label) is now masked as imei."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-362",
+      "reason": "With pii, an IMEI (15 digits with a valid check digit, or 14 digits after an IMEI label) is now masked as imei."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-365",
+      "reason": "With pii, an IMEI (15 digits with a valid check digit, or 14 digits after an IMEI label) is now masked as imei."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-368",
+      "reason": "With pii, an IMEI (15 digits with a valid check digit, or 14 digits after an IMEI label) is now masked as imei."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-371",
+      "reason": "With pii, an IMEI (15 digits with a valid check digit, or 14 digits after an IMEI label) is now masked as imei."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-374",
+      "reason": "With pii, an IMEI (15 digits with a valid check digit, or 14 digits after an IMEI label) is now masked as imei."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-377",
+      "reason": "With pii, an IMEI (15 digits with a valid check digit, or 14 digits after an IMEI label) is now masked as imei."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-380",
+      "reason": "With pii, an IMEI (15 digits with a valid check digit, or 14 digits after an IMEI label) is now masked as imei."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-383",
+      "reason": "With pii, an IMEI (15 digits with a valid check digit, or 14 digits after an IMEI label) is now masked as imei."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-386",
+      "reason": "With pii, a MAC address (exactly six pairs or three groups of four, not the all-zero or the broadcast address) is now masked as mac."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-389",
+      "reason": "With pii, a MAC address (exactly six pairs or three groups of four, not the all-zero or the broadcast address) is now masked as mac."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-392",
+      "reason": "With pii, a MAC address (exactly six pairs or three groups of four, not the all-zero or the broadcast address) is now masked as mac."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-395",
+      "reason": "With pii, a MAC address (exactly six pairs or three groups of four, not the all-zero or the broadcast address) is now masked as mac."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-398",
+      "reason": "With pii, a MAC address (exactly six pairs or three groups of four, not the all-zero or the broadcast address) is now masked as mac."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-401",
+      "reason": "With pii, a latitude and longitude pair with at least four decimals each, one of them 1 or more, is now masked as geo."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-404",
+      "reason": "With pii, a latitude and longitude pair with at least four decimals each, one of them 1 or more, is now masked as geo."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-407",
+      "reason": "With pii, a latitude and longitude pair with at least four decimals each, one of them 1 or more, is now masked as geo."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-41",
+      "reason": "With pii, a MAC address (exactly six pairs or three groups of four, not the all-zero or the broadcast address) is now masked as mac."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-410",
+      "reason": "With pii, a latitude and longitude pair with at least four decimals each, one of them 1 or more, is now masked as geo."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-413",
+      "reason": "With pii, a latitude and longitude pair with at least four decimals each, one of them 1 or more, is now masked as geo."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-416",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-419",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-422",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-425",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-428",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-431",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-434",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-437",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-440",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-449",
+      "reason": "With pii, a MAC address (exactly six pairs or three groups of four, not the all-zero or the broadcast address) is now masked as mac."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-455",
+      "reason": "With pii, a date after a birth-date label is now masked as dob."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-458",
+      "reason": "With pii, a date after a birth-date label is now masked as dob."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-461",
+      "reason": "With pii, a date after a birth-date label is now masked as dob."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-464",
+      "reason": "With pii, a date after a birth-date label is now masked as dob."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-467",
+      "reason": "With pii, a date after a birth-date label is now masked as dob."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-470",
+      "reason": "With pii, a date after a birth-date label is now masked as dob."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-473",
+      "reason": "With pii, a date after a birth-date label is now masked as dob."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-476",
+      "reason": "With pii, a date after a birth-date label is now masked as dob."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-479",
+      "reason": "With pii, a US Social Security number is now masked as ssn."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-482",
+      "reason": "With pii, a US Social Security number is now masked as ssn."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-485",
+      "reason": "With pii, a US Social Security number is now masked as ssn."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-488",
+      "reason": "With pii, a US Social Security number is now masked as ssn."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-491",
+      "reason": "With pii, a latitude and longitude pair with at least four decimals each, one of them 1 or more, is now masked as geo."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-500",
+      "reason": "With pii, an IMEI (15 digits with a valid check digit, or 14 digits after an IMEI label) is now masked as imei."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-506",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-509",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-512",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-515",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-518",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-521",
+      "reason": "With pii, a MAC address (exactly six pairs or three groups of four, not the all-zero or the broadcast address) is now masked as mac."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-524",
+      "reason": "With pii, a MAC address (exactly six pairs or three groups of four, not the all-zero or the broadcast address) is now masked as mac."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-527",
+      "reason": "With pii, a latitude and longitude pair with at least four decimals each, one of them 1 or more, is now masked as geo."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-530",
+      "reason": "With pii, a latitude and longitude pair with at least four decimals each, one of them 1 or more, is now masked as geo."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "pii-533",
+      "reason": "With pii, a latitude and longitude pair with at least four decimals each, one of them 1 or more, is now masked as geo."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "vector:pii:address fix: a value longer than 200 units is masked whole (compat)",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "vector:pii:address fix: an unterminated quote masks to the end of the line (compat)",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "vector:pii:address fix: escaped double quotes stay inside the value (compat)",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "vector:pii:address fix: escaped quotes in a JSON text value (compat)",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "vector:pii:address fix: escaped single quotes stay inside the value (compat)",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "vector:pii:address: * (compat)",
+      "reason": "With pii, the value after an address label is now masked as address."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "vector:pii:an IMEI after its label is no card but an imei (compat)",
+      "reason": "With pii, an IMEI (15 digits with a valid check digit, or 14 digits after an IMEI label) is now masked as imei."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "vector:pii:dob: * (compat)",
+      "reason": "With pii, a date after a birth-date label is now masked as dob."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "vector:pii:geo fix: longitude below one degree (compat)",
+      "reason": "With pii, a latitude and longitude pair with at least four decimals each, one of them 1 or more, is now masked as geo."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "vector:pii:geo fix: more than 15 decimals (compat)",
+      "reason": "With pii, a latitude and longitude pair with at least four decimals each, one of them 1 or more, is now masked as geo."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "vector:pii:geo fix: negative latitude below one degree (compat)",
+      "reason": "With pii, a latitude and longitude pair with at least four decimals each, one of them 1 or more, is now masked as geo."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "vector:pii:geo: * (compat)",
+      "reason": "With pii, a latitude and longitude pair with at least four decimals each, one of them 1 or more, is now masked as geo."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "vector:pii:imei: * (compat)",
+      "reason": "With pii, an IMEI (15 digits with a valid check digit, or 14 digits after an IMEI label) is now masked as imei."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "vector:pii:ip kept: mac address is no ip but a mac",
+      "reason": "With pii, a MAC address (exactly six pairs or three groups of four, not the all-zero or the broadcast address) is now masked as mac."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "vector:pii:mac fix: a number column after the address (compat)",
+      "reason": "With pii, a MAC address (exactly six pairs or three groups of four, not the all-zero or the broadcast address) is now masked as mac."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "vector:pii:mac fix: hash names before the address (compat)",
+      "reason": "With pii, a MAC address (exactly six pairs or three groups of four, not the all-zero or the broadcast address) is now masked as mac."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "vector:pii:mac: * (compat)",
+      "reason": "With pii, a MAC address (exactly six pairs or three groups of four, not the all-zero or the broadcast address) is now masked as mac."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "vector:pii:order: geo wins over address on the same range (compat)",
+      "reason": "With pii, a latitude and longitude pair with at least four decimals each, one of them 1 or more, is now masked as geo."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "vector:pii:order: phone and imei side by side (compat)",
+      "reason": "With pii, an IMEI (15 digits with a valid check digit, or 14 digits after an IMEI label) is now masked as imei."
+    },
+    {
+      "class": "widened",
+      "mode": "compat",
+      "case": "vector:pii:ssn: * (compat)",
+      "reason": "With pii, a US Social Security number is now masked as ssn."
     }
   ]
 }
