@@ -88,31 +88,31 @@
     {
       "class": "leak",
       "mode": "compat",
-      "case": "vector-469",
+      "case": "vector-502",
       "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
     },
     {
       "class": "leak",
       "mode": "compat",
-      "case": "vector-470",
+      "case": "vector-503",
       "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
     },
     {
       "class": "leak",
       "mode": "compat",
-      "case": "vector-471",
+      "case": "vector-504",
       "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
     },
     {
       "class": "leak",
       "mode": "compat",
-      "case": "vector-473",
+      "case": "vector-506",
       "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
     },
     {
       "class": "leak",
       "mode": "compat",
-      "case": "vector-479",
+      "case": "vector-512",
       "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
     },
     {
@@ -124,31 +124,31 @@
     {
       "class": "leak",
       "mode": "strict",
-      "case": "vector-469",
+      "case": "vector-502",
       "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
     },
     {
       "class": "leak",
       "mode": "strict",
-      "case": "vector-470",
+      "case": "vector-503",
       "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
     },
     {
       "class": "leak",
       "mode": "strict",
-      "case": "vector-471",
+      "case": "vector-504",
       "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
     },
     {
       "class": "leak",
       "mode": "strict",
-      "case": "vector-473",
+      "case": "vector-506",
       "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
     },
     {
       "class": "leak",
       "mode": "strict",
-      "case": "vector-479",
+      "case": "vector-512",
       "reason": "The sentence after a labelled seed phrase of a supported length stays visible."
     },
     {
