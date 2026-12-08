@@ -18,6 +18,8 @@
 - Opt-in `pii` adds `dob`: a date after `DOB`, `date of birth`, `birthday`, `born on`, `Geburtsdatum` or `geb.` (`DOB: 1990-05-12`, `born on March 12, 1990`). A year alone and a date without a label stay.
 - Opt-in `pii` adds `ssn`: a US Social Security number `AAA-GG-SSSS` (area not 000, 666 or 9xx, group not 00, serial not 0000), and nine bare digits after an `SSN` label.
 - Nothing changes without `pii`.
+- `strict` (also with `pii`) masks a secret that follows a secret word in prose without `:`, `=` or `=>`, when the value holds a digit or a symbol: `the password hunter2 was rejected`, `my password is hunter2`, `set the password to Temp2026x`, `enter pin 4821`. The words are `password`, `passwd`, `passphrase`, `secret`, `token`, `pin`, `api key`, `access token` and `auth token`. Ordinary text such as `the password field is required` and `password reset link sent` stays. `compat` is unchanged.
+- `strict` masks the value of `login with bob / hunter2` (also `log in` and `sign in`) and of a URL-encoded assignment such as `token%3Dhunter2` (up to an encoded `&`).
 
 ## 0.5.0 (2026-12-07)
 
