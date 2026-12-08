@@ -76,7 +76,7 @@ def _passes_luhn(value: str) -> bool:
 
 def _passes_mac(value: str) -> bool:
     digits = value.replace(":", "").replace("-", "").replace(".", "")
-    return digits.strip("0") != "" and digits.strip("fF") != ""
+    return len(digits) == 12 and digits.strip("0") != "" and digits.strip("fF") != ""
 
 
 def _prepare_check(rule: dict[str, Any]) -> Callable[[str], bool]:

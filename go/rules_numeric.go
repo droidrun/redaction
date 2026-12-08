@@ -21,12 +21,14 @@ func luhn(value []uint16) bool {
 	return sum%10 == 0
 }
 
-// macAddress rejects the all-zero and the broadcast address (SPEC 5.9).
+// macAddress accepts exactly 12 hexadecimal digits, not the all-zero or the broadcast address (SPEC 5.9).
 func macAddress(value []uint16) bool {
+	count := 0
 	zeros, ones := true, true
 	for _, unit := range value {
 		switch unit {
 		case ':', '-', '.':
+			continue
 		case '0':
 			ones = false
 		case 'f', 'F':
@@ -34,8 +36,9 @@ func macAddress(value []uint16) bool {
 		default:
 			zeros, ones = false, false
 		}
+		count++
 	}
-	return !zeros && !ones
+	return count == 12 && !zeros && !ones
 }
 
 func numericFragment(units []uint16, value span, mode string) bool {
