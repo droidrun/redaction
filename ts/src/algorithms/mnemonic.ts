@@ -10,6 +10,7 @@ type MnemonicRule = Rule & { label: string; pattern: string; lineEnd: string; ga
 const COUNTS = new Set(ALGORITHMS_SPEC.mnemonic.counts);
 const MIN_WORD = Math.min(...ALGORITHMS_SPEC.mnemonic.words.map((word) => word.length));
 const MIN_COUNT = Math.min(...COUNTS);
+const MAX_COUNT = Math.max(...COUNTS);
 const MIN_PHRASE = MIN_COUNT * (MIN_WORD + 1) - 1;
 const isQuote = (unit: string | undefined): unit is '"' | "'" => unit === '"' || unit === "'";
 const isSpace = (unit: string): boolean => unit === ' ' || unit === '\t';
@@ -107,6 +108,38 @@ function ordinaryEnd(text: string, start: number, limit: number, atLabel: (at: n
     return end;
 }
 
+/** Count BIP39 words from `start` (space/tab separated), at most `MAX_COUNT + 1`: the count and the end. */
+function bip39Run(text: string, start: number, limit: number): [number, number] {
+    let at = start;
+    let end = start;
+    let count = 0;
+    while (at < limit && count <= MAX_COUNT) {
+        const stop = wordEnd(text, at, limit);
+        if (stop === at || bip39Word(text.slice(at, stop)) === undefined) break;
+        count++;
+        end = stop;
+        at = runEnd(text, stop, isSpace, limit - stop);
+        if (at === stop) break;
+    }
+    return [count, end];
+}
+
+/** `.`, `!` or `?` at `mark`, then the limit, or space and a word whose first letter run is not BIP39. */
+function endsSentence(text: string, mark: number, limit: number): boolean {
+    if (mark >= limit || !'.!?'.includes(text[mark]!)) return false;
+    const next = runEnd(text, mark + 1, isSpace, limit - mark - 1);
+    if (next >= limit) return true;
+    if (next === mark + 1) return false;
+    const stop = wordEnd(text, next, limit);
+    return stop > next && bip39Word(text.slice(next, stop).split("'")[0]!) === undefined;
+}
+
+/** The end of a supported-length BIP39 run that ends a sentence, or -1. */
+function sentenceEnd(text: string, start: number, limit: number): number {
+    const [count, end] = bip39Run(text, start, limit);
+    return COUNTS.has(count) && endsSentence(text, end, limit) ? end : -1;
+}
+
 export function prepareMnemonic(rule: MnemonicRule) {
     const label = compile(rule.label, 'g');
     const nextLabel = compile(rule.label, 'y');
@@ -200,7 +233,9 @@ export function prepareMnemonic(rule: MnemonicRule) {
                 if (text[close] === quote) start = close + 1;
                 else start = end;
             } else if (quote === undefined && !seed && !WRAPPERS.includes(text[start]!) && plainEnd(text, start, limit) === start) {
-                let end = ordinaryEnd(text, start, limit, atLabel);
+                if (start > valueStart && endsSentence(text, start, limit)) continue;
+                const sentence = sentenceEnd(text, start, limit);
+                let end = sentence >= 0 ? sentence : ordinaryEnd(text, start, limit, atLabel);
                 const first = wordEnd(text, start, limit);
                 if (bip39Word(text.slice(start, first)) !== undefined) {
                     while (end > start && ' \t.!?…'.includes(text[end - 1]!)) end--;

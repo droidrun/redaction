@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Now visible
+
+- A labelled seed phrase of a supported length that ends a sentence keeps the text after it when that text starts with a word that is not a BIP39 word: `mnemonic: <12 words>. Reply with just the word ok.` becomes `mnemonic: [REDACTED:mnemonic]. Reply with just the word ok.` (0.5.0 masked the whole line). Any other labelled value still masks to the end of the line. Re-redacting `mnemonic: [REDACTED:mnemonic].` keeps its full stop.
+
 ## 0.5.0 (2026-12-07)
 
 ### Breaking
