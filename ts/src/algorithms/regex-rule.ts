@@ -68,6 +68,7 @@ function prepareCheck(filter: Filter): (value: string) => boolean {
             return sum % 10 === 0;
         };
     }
+    if (filter.check === 'mac') return (value) => !/^(?:0+|[fF]+)$/.test(value.replace(/[:.-]/g, ''));
     throw new Error('unknown check in the spec');
 }
 
