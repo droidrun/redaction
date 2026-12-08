@@ -10,7 +10,7 @@
  * rejected value (so a value that is itself a label — `password : session_token: x` —
  * does not hide the pair behind it). Each `prepare…` compiles once.
  */
-import { charTest, compile, foldLower, type CharTest, type Range } from '../portable.js';
+import { charTest, compile, foldLower, runEnd, type CharTest, type Range } from '../portable.js';
 import { hasValueEvidence, isDocPlaceholder, isTrivialValue } from './evidence.js';
 import { guardedRunEnd, runClasses, type RunClasses } from './guarded-run.js';
 import { isPlaceholderValue } from './placeholder-value.js';
@@ -48,6 +48,12 @@ type KeyPairsRule = Rule & {
     keptMaxLength: number;
     schemeWords: string[];
     schemeKeys: string[];
+    openChar: string;
+    closeChar: string;
+    blockChar: string;
+    markChar: string;
+    breakChar: string;
+    indentChar: string;
 };
 
 export function prepareKeywordPairs(rule: KeywordRule): Scanner {
@@ -166,6 +172,8 @@ const PASSWORD_TAILS = new Set(KEYS_SPEC.localizedPasswords.map((key) => key.spl
  *  units of `keyChar`. `undefined` when no key stands there. */
 function keyBefore(text: string, at: number, classes: KeyClasses, keyMax: number): TextKey | undefined {
     let end = labelStart(text, at, classes.gap, Number.POSITIVE_INFINITY);
+    // A quoted subscript (`config['password'] = ...`): the `]` is not part of the key.
+    if (text[end - 1] === ']' && classes.quote(text[end - 2] ?? '')) end -= 1;
     const quote = end > 0 && classes.quote(text[end - 1] as string) ? text[end - 1] : undefined;
     let escaped = false;
     if (quote !== undefined) {
@@ -231,18 +239,110 @@ function queryValueEnd(text: string, next: (from: number) => number, label: numb
 }
 
 /** Where the value of a quoted pair ends, or -1 when it has no closing quote within `valueLimit`. */
-function quotedValueEnd(text: string, from: number, match: RegExpExecArray, rule: KeyPairsRule): number {
-    const layers = (match[1] ?? '').length;
+function quotedValueEnd(
+    text: string,
+    from: number,
+    quote: string,
+    layers: number,
+    rule: KeyPairsRule,
+): number {
     const limit = Math.min(text.length, from + rule.valueLimit);
-    return closingQuote(text, from, match[2] as string, layers, limit);
+    return closingQuote(text, from, quote, layers, limit, true);
+}
+
+/** Start of the first run of three `quote` units at or after `from` (before `limit`), or -1. */
+function tripleQuoteEnd(text: string, from: number, quote: string, limit: number): number {
+    for (let i = from; i < limit; i++) {
+        if (text[i] === quote && text[i + 1] === quote && text[i + 2] === quote) return i;
+    }
+    return -1;
+}
+
+type StructClasses = {
+    open: CharTest;
+    close: CharTest;
+    blockChar: CharTest;
+    markChar: CharTest;
+    breakChar: CharTest;
+    indent: CharTest;
+};
+
+/** The end (after the matching bracket) of the bracketed value that opens at `at`, or -1: `{ [` count up,
+ *  `} ]` count down, double-quoted strings (with backslash escapes) are skipped. -1 when the bracket is not
+ *  closed, or a string is not, before `limit`. */
+function bracketEnd(text: string, at: number, limit: number, classes: StructClasses): number {
+    let depth = 0;
+    let inString = false;
+    for (let i = at; i < limit; i++) {
+        const unit = text[i] as string;
+        if (inString) {
+            if (unit === '\\') i += 1;
+            else if (unit === '"') inString = false;
+        } else if (unit === '"') {
+            inString = true;
+        } else if (classes.open(unit)) {
+            depth += 1;
+        } else if (classes.close(unit)) {
+            depth -= 1;
+            if (depth === 0) return i + 1;
+        }
+    }
+    return -1;
+}
+
+/** The end of the YAML block scalar whose header (`|` or `>`, up to two indicator units, spaces) starts at
+ *  `at` and ends the line, for a key that starts at `keyStart`: the end of the last line below the key line's
+ *  indentation that is not blank, or -1 when there is no header or no such line. */
+function blockEnd(text: string, at: number, keyStart: number, classes: StructClasses): number {
+    let head = at + 1;
+    while (head - at <= 2 && head < text.length && classes.markChar(text[head] as string)) head += 1;
+    head = runEnd(text, head, classes.indent);
+    if (head >= text.length || !classes.breakChar(text[head] as string)) return -1;
+    let lineStart = keyStart;
+    while (lineStart > 0 && !classes.breakChar(text[lineStart - 1] as string)) lineStart -= 1;
+    const keyIndent = runEnd(text, lineStart, classes.indent) - lineStart;
+    let end = -1;
+    let line = head + 1;
+    while (line <= text.length) {
+        const indentEnd = runEnd(text, line, classes.indent);
+        let lineEnd = indentEnd;
+        while (lineEnd < text.length && !classes.breakChar(text[lineEnd] as string)) lineEnd += 1;
+        if (lineEnd > indentEnd) {
+            if (indentEnd - line <= keyIndent) break;
+            end = lineEnd;
+        }
+        line = lineEnd + 1;
+    }
+    return end;
+}
+
+/** `fallback` is the end of the old shape of a widened value (-1 for none): when the widened value is kept,
+ *  the old range is still output. */
+type Value = {
+    start: number;
+    stop: number;
+    restart: number;
+    closed: boolean;
+    bracketed: boolean;
+    fallback: number;
+};
+
+/** A value that has no end: it runs to the end of the text (fail closed). */
+function openValue(text: string, start: number): Value {
+    return { start, stop: text.length, restart: text.length, closed: false, bracketed: false, fallback: -1 };
+}
+
+function closedValue(start: number, stop: number, restart: number, bracketed = false, fallback = -1): Value {
+    return { start, stop, restart, closed: true, bracketed, fallback };
 }
 
 /**
  * `key: value` pairs decided by the key verdict of SPEC 6, the same one that decides JSON keys, added to the
  * quoted and unquoted pair rules in `strict`. The value is quoted (it may hold spaces and escaped quotes; one
- * without a closing quote fails closed to the end of the text and ends this scan) or runs to a delimiter and
- * never starts after a line break. A key without a verdict gives no range; after an unquoted value the search
- * resumes at the value, so a pair inside it is still found.
+ * without a closing quote fails closed to the end of the text and ends this scan), a bracketed value, a block
+ * scalar or a triple-quoted string, or runs to a delimiter and never starts after a line break. A key
+ * without a verdict gives no range; after an unquoted value the search resumes at the value, so a pair inside
+ * it is still found.
  */
 export function prepareKeyPairs(rule: KeyPairsRule): Scanner {
     const pattern = compile(rule.label, 'g');
@@ -254,14 +354,82 @@ export function prepareKeyPairs(rule: KeyPairsRule): Scanner {
         quote: charTest(rule.quoteChar),
         key: charTest(rule.keyChar),
     };
+    const structure: StructClasses = {
+        open: charTest(rule.openChar),
+        close: charTest(rule.closeChar),
+        blockChar: charTest(rule.blockChar),
+        markChar: charTest(rule.markChar),
+        breakChar: charTest(rule.breakChar),
+        indent: charTest(rule.indentChar),
+    };
     return (text) => {
         const ranges: Range[] = [];
-        const runEnd = rememberedRunEnd(text, classes);
+        const runEndOf = rememberedRunEnd(text, classes);
         const nextAmp = rememberedAmpersand(text);
+        /** The end of the last bracketed value or block: one that opens inside it is read as a plain run. */
+        let covered = 0;
+        /** A quoted value; `origin` is where the label ended. A triple quote, a value read from the next line
+         *  and a doubled quote that the old rule closed earlier let the search go on inside the value, so a
+         *  pair inside it is still found. */
+        const readQuoted = (from: number, quote: string, layers: number, origin: number): Value => {
+            const limit = Math.min(text.length, from + rule.valueLimit);
+            const isTriple = layers === 0 && text[from] === quote && text[from + 1] === quote;
+            if (isTriple) {
+                const close = tripleQuoteEnd(text, from + 2, quote, limit);
+                return close === -1 ? openValue(text, from + 2) : closedValue(from + 2, close, origin);
+            }
+            const close = quotedValueEnd(text, from, quote, layers, rule);
+            if (close === -1) return openValue(text, from);
+            const early = closingQuote(text, from, quote, layers, limit);
+            const restart = from === origin ? Math.max(early, from) : origin;
+            return closedValue(from, close, restart, false, from === origin && early !== close ? early : -1);
+        };
+        const readBracketed = (from: number, keyStart: number): Value => {
+            const end = bracketEnd(text, from, Math.min(text.length, from + rule.valueLimit), structure);
+            // A bracket that is not closed reaches to the end of its line; the plain run of the same start
+            // (the old value) stays inside the range either way.
+            let close = end;
+            if (end === -1) {
+                close = from;
+                while (close < text.length && !structure.breakChar(text[close] as string)) close += 1;
+            }
+            const label = labelStart(text, keyStart, isIdent, rule.labelLookback);
+            const stop = Math.max(close, queryValueEnd(text, nextAmp, label, [from, runEndOf(from)]));
+            covered = stop;
+            return closedValue(from, stop, from, true);
+        };
+        /** The value after the separator at `match.index`; `undefined` when the run is empty. */
+        const readValue = (match: RegExpExecArray, key: TextKey, keyStart: number): Value | undefined => {
+            const separator = match.index;
+            let from = pattern.lastIndex;
+            let quote = match[2];
+            let layers = (match[1] ?? '').length;
+            const isColon = text[separator] === ':' && text[separator + 1] !== '=';
+            const isNextLine = key.quote !== undefined && isColon && structure.breakChar(text[from] ?? '');
+            if (quote === undefined && isNextLine) {
+                // A quoted key, a colon and a line break: the value may start on the next line.
+                const next = runEnd(text, from, keyClasses.gap);
+                const unit = text[next] ?? '';
+                if (keyClasses.quote(unit)) [quote, layers, from] = [unit, 0, next + 1];
+                else if (structure.open(unit)) from = next;
+            }
+            if (quote !== undefined) return readQuoted(from, quote, layers, pattern.lastIndex);
+            if (from >= covered && structure.open(text[from] ?? '')) return readBracketed(from, keyStart);
+            if (from >= covered && isColon && structure.blockChar(text[from] ?? '')) {
+                const end = blockEnd(text, from, keyStart, structure);
+                if (end !== -1) {
+                    covered = end;
+                    return closedValue(from, end, from);
+                }
+            }
+            const stop = runEndOf(from);
+            if (stop === from) return undefined;
+            const label = labelStart(text, keyStart, isIdent, rule.labelLookback);
+            return closedValue(from, queryValueEnd(text, nextAmp, label, [from, stop]), from);
+        };
         pattern.lastIndex = 0;
         for (let match = pattern.exec(text); match !== null; match = pattern.exec(text)) {
             const key = keyBefore(text, match.index, keyClasses, rule.keyMax);
-            const from = pattern.lastIndex;
             if (key === undefined) continue;
             const [startKey, endKey] = key.range;
             const localized = localizedPasswordBefore(text, key, keyClasses.key, rule.keyMax);
@@ -270,27 +438,29 @@ export function prepareKeyPairs(rule: KeyPairsRule): Scanner {
             if (isMnemonicKey(keyText) || (localized === undefined && isLocalizedPassword(keyText))) continue;
             const verdict = keyVerdict(keyText);
             if (verdict === 'none') continue;
-            const isQuoted = match[2] !== undefined;
-            const close = isQuoted ? quotedValueEnd(text, from, match, rule) : -1;
-            if (isQuoted && close === -1) {
-                if (from < text.length && !isPlaceholderValue(text, from, text.length)) {
-                    ranges.push([from, text.length]);
-                }
-                break;
-            }
-            const end = isQuoted ? close : runEnd(from);
-            if (end === from && !isQuoted) {
+            const value = readValue(match, key, localized ?? startKey);
+            if (value === undefined) {
                 pattern.lastIndex = match.index + 1;
                 continue;
             }
-            const label = labelStart(text, localized ?? startKey, isIdent, rule.labelLookback);
-            const start = from;
-            const stop = isQuoted ? end : queryValueEnd(text, nextAmp, label, [from, end]);
-            const isSecret = stop > start && !isPlaceholderValue(text, start, stop);
-            const isShort = stop - start <= rule.keptMaxLength;
-            if (!isSecret || (isShort && isKept(keyText, text.slice(start, stop), verdict))) continue;
+            const { start } = value;
+            if (!value.closed) {
+                if (start < text.length && !isPlaceholderValue(text, start, text.length)) {
+                    ranges.push([start, text.length]);
+                }
+                break;
+            }
+            const redacts = (stop: number): boolean => {
+                if (stop <= start || isPlaceholderValue(text, start, stop)) return false;
+                const isStandIn = stop - start <= rule.keptMaxLength && !value.bracketed;
+                return !(isStandIn && isKept(keyText, text.slice(start, stop), verdict));
+            };
+            // A widened value never vetoes what the old shape of the value hid.
+            let stop = value.stop;
+            if (!redacts(stop) && value.fallback >= 0) stop = value.fallback;
+            if (!redacts(stop)) continue;
             ranges.push([start, stop]);
-            pattern.lastIndex = isQuoted ? Math.max(stop, from) : from;
+            pattern.lastIndex = Math.max(value.restart, pattern.lastIndex);
         }
         return ranges;
     };

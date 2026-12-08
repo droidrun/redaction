@@ -626,7 +626,13 @@
               "quoteChar",
               "keyMax",
               "keptMaxLength",
-              "schemeKeys"
+              "schemeKeys",
+              "openChar",
+              "closeChar",
+              "blockChar",
+              "markChar",
+              "breakChar",
+              "indentChar"
             ],
             "properties": {
               "id": {
@@ -708,6 +714,30 @@
                   "minLength": 1
                 },
                 "minItems": 1
+              },
+              "openChar": {
+                "type": "string",
+                "minLength": 1
+              },
+              "closeChar": {
+                "type": "string",
+                "minLength": 1
+              },
+              "blockChar": {
+                "type": "string",
+                "minLength": 1
+              },
+              "markChar": {
+                "type": "string",
+                "minLength": 1
+              },
+              "breakChar": {
+                "type": "string",
+                "minLength": 1
+              },
+              "indentChar": {
+                "type": "string",
+                "minLength": 1
               }
             }
           },

@@ -119,14 +119,20 @@ def percent_decode(units: str) -> str:
         return units
     parts.append(tail)
     return "".join(parts)
-def closing_quote(text: str, start: int, quote: str, layers: int, limit: int) -> tuple[int, int] | None:
-    """Position and preceding backslash count of the closing quote, if present."""
+def closing_quote(
+    text: str, start: int, quote: str, layers: int, limit: int, doubled: bool = False
+) -> tuple[int, int] | None:
+    """Position and preceding backslash count of the closing quote, if present. With `doubled` an
+    unescaped quote immediately followed by the same quote is part of the value (SQL `'it''s'`)."""
     position = text.find(quote, start, limit)
     while position != -1:
         run = 0
         while position - run - 1 >= start and text[position - run - 1] == "\\":
             run += 1
         if (run % 2 == 0 if layers == 0 else run == layers):
+            if doubled and layers == 0 and run == 0 and text[position + 1 : position + 2] == quote:
+                position = text.find(quote, position + 2, limit)
+                continue
             return position, run
         position = text.find(quote, position + 1, limit)
     return None

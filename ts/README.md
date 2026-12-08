@@ -318,9 +318,10 @@ semantics are in [`../spec/SPEC.md`](../spec/SPEC.md).
 - Short, unlabeled passwords in free text are not detected; a secret-named key provides the context
   to redact such a value (in `compat` only for values with evidence of being secret; in `strict` for any value, see
   the key names above). `password hunter2`, `my password is hunter2`, and `login with bob / hunter2` are not detected.
-- Raw text is not parsed as structured data. Secrets may remain in nested objects or arrays, next-line values,
-  triple-quoted strings, SQL-style doubled quotes, and unquoted multiword values such as
-  `password=correct horse battery staple`. Pass parsed JSON to `redactJsonValue` when available.
+- Raw text is not parsed as structured data. `strict` masks bracketed values, next-line values after a quoted key,
+  triple-quoted strings, SQL-style doubled quotes and YAML block scalars after a secret key; `compat` does not.
+  Unquoted multiword values such as `password=correct horse battery staple` are masked up to the first space.
+  Pass parsed JSON to `redactJsonValue` when available.
 - URL-encoded assignments (`token%3Dhunter2`) and standalone base64 of `password=hunter2` are not decoded.
   Scheme-less proxy credentials (`proxy u123:pw987@1.2.3.4:1080`) are not recognized; SOCKS URI usernames stay.
   Non-ASCII addresses such as `person@例子.测试` are not recognized as emails.

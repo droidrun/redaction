@@ -20,6 +20,12 @@
 - Without `pii`, the six rules above change nothing.
 - `strict` (also with `pii`) masks a secret that follows a secret word in prose without `:`, `=` or `=>`, when the value holds a digit or a symbol: `the password hunter2 was rejected`, `my password is hunter2`, `set the password to Temp2026x`, `enter pin 4821`. The words are `password`, `passwd`, `passphrase`, `secret`, `token`, `pin`, `api key`, `access token` and `auth token`. Trailing punctuation is not part of the value (`my password is hunter2!` keeps the `!`) and is no evidence (`password is required!` stays), a word of the list before the value does not hide it (`secret token hunter2`), and a seed phrase after the word stays one masked phrase. Ordinary text such as `the password field is required` and `password reset link sent` stays. `compat` is unchanged.
 - `strict` masks the value of `login with bob / hunter2` (also `log in` and `sign in`) and of a URL-encoded assignment such as `token%3Dhunter2` (up to an encoded `&`).
+- `strict` masks a bracketed value after a secret key whole: `token := {"value": "hunter2"}`, `token => {"value": "hunter2"}` and `password=[x,hunter2] tail` give `[REDACTED:generic-keyword]` (`password=[REDACTED:generic-keyword] tail`). Before, only the first unit of the list or object was masked. `compat` is unchanged.
+- `strict` reads the value on the line after a quoted key and a colon: `{"token":\n "abc"` and `{"token":\n {"value": "hunter2"}}` mask the value, also when the text is not complete JSON.
+- `strict` reads SQL and CSV doubled quotes as part of the value: `password: 'it''s secret'` masks `it''s secret`.
+- `strict` finds a key in a quoted subscript: `config['password'] = 'x'` masks `x`.
+- `strict` masks the indented lines of a YAML block scalar after a secret key (`password: |`, `password: >-`) and stops at the next line that is not indented more than the key.
+- `strict` masks the lines of a triple-quoted string after a secret key: `token = """` followed by lines and the closing `"""`.
 
 ## 0.5.0 (2026-12-07)
 

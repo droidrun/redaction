@@ -823,6 +823,24 @@
     {"name": "prose: password reset! (strict)", "input": "password reset!", "mode": "strict", "expected": "password reset!"},
     {"name": "prose: password reset! (strict pii)", "input": "password reset!", "mode": "strict", "opts": {"pii": true}, "expected": "password reset!"},
     {"name": "prose: token expired! (strict)", "input": "token expired!", "mode": "strict", "expected": "token expired!"},
-    {"name": "prose: token expired! (strict pii)", "input": "token expired!", "mode": "strict", "opts": {"pii": true}, "expected": "token expired!"}
+    {"name": "prose: token expired! (strict pii)", "input": "token expired!", "mode": "strict", "opts": {"pii": true}, "expected": "token expired!"},
+    {"name": "structured must stay: subscript of a plain key (compat)", "input": "config['theme'] = 'dark'", "expected": "config['theme'] = 'dark'"},
+    {"name": "structured must stay: subscript of a plain key (strict)", "input": "config['theme'] = 'dark'", "mode": "strict", "expected": "config['theme'] = 'dark'"},
+    {"name": "structured must stay: subscript of a plain key (strict pii)", "input": "config['theme'] = 'dark'", "mode": "strict", "opts": {"pii": true}, "expected": "config['theme'] = 'dark'"},
+    {"name": "structured must stay: block scalar of a plain key (compat)", "input": "description: |\n  some text\n  more\nnext: kept", "expected": "description: |\n  some text\n  more\nnext: kept"},
+    {"name": "structured must stay: block scalar of a plain key (strict)", "input": "description: |\n  some text\n  more\nnext: kept", "mode": "strict", "expected": "description: |\n  some text\n  more\nnext: kept"},
+    {"name": "structured must stay: block scalar of a plain key (strict pii)", "input": "description: |\n  some text\n  more\nnext: kept", "mode": "strict", "opts": {"pii": true}, "expected": "description: |\n  some text\n  more\nnext: kept"},
+    {"name": "structured must stay: object of a plain key (compat)", "input": "items := {\"count\": 3}", "expected": "items := {\"count\": 3}"},
+    {"name": "structured must stay: object of a plain key (strict)", "input": "items := {\"count\": 3}", "mode": "strict", "expected": "items := {\"count\": 3}"},
+    {"name": "structured must stay: object of a plain key (strict pii)", "input": "items := {\"count\": 3}", "mode": "strict", "opts": {"pii": true}, "expected": "items := {\"count\": 3}"},
+    {"name": "structured must stay: brackets in prose (compat)", "input": "The pair [x, y] is a point.", "expected": "The pair [x, y] is a point."},
+    {"name": "structured must stay: brackets in prose (strict)", "input": "The pair [x, y] is a point.", "mode": "strict", "expected": "The pair [x, y] is a point."},
+    {"name": "structured must stay: brackets in prose (strict pii)", "input": "The pair [x, y] is a point.", "mode": "strict", "opts": {"pii": true}, "expected": "The pair [x, y] is a point."},
+    {"name": "structured must stay: placeholder in brackets (compat)", "input": "password=[REDACTED:generic-keyword] tail", "expected": "password=[REDACTED:generic-keyword] tail"},
+    {"name": "structured must stay: placeholder in brackets (strict)", "input": "password=[REDACTED:generic-keyword] tail", "mode": "strict", "expected": "password=[REDACTED:generic-keyword] tail"},
+    {"name": "structured must stay: placeholder in brackets (strict pii)", "input": "password=[REDACTED:generic-keyword] tail", "mode": "strict", "opts": {"pii": true}, "expected": "password=[REDACTED:generic-keyword] tail"},
+    {"name": "structured must stay: block scalar header without lines (compat)", "input": "description: |", "expected": "description: |"},
+    {"name": "structured must stay: block scalar header without lines (strict)", "input": "description: |", "mode": "strict", "expected": "description: |"},
+    {"name": "structured must stay: block scalar header without lines (strict pii)", "input": "description: |", "mode": "strict", "opts": {"pii": true}, "expected": "description: |"}
   ]
 }

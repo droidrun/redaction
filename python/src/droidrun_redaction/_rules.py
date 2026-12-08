@@ -6,6 +6,7 @@ scanner: a function from a unit string to the ranges the rule finds, in the orde
 
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 from ._evidence import has_value_evidence, is_doc_placeholder, is_trivial_value, trim
@@ -616,17 +617,21 @@ def _localized_password_start(
     return alias_start
 
 
-def _prepare_key_before(rule: dict[str, Any]) -> Callable[[str, int], Range | None]:
+def _prepare_key_before(rule: dict[str, Any]) -> Callable[[str, int], tuple[int, int, bool] | None]:
     """The key that stands before the separator at `at`: spaces, an optional (escaped) quote, then up to
-    `keyMax` units of `keyChar` (SPEC 4.18 step 1); None when no key stands there."""
+    `keyMax` units of `keyChar` (SPEC 4.18 step 1); None when no key stands there. The third item tells
+    whether the key stood in quotes."""
     is_gap = char_test(rule["gapClass"])
     is_quote = char_test(rule["quoteChar"])
     is_key = char_test(rule["keyChar"])
     key_max = rule["keyMax"]
 
-    def key_before(text: str, at: int) -> Range | None:
+    def key_before(text: str, at: int) -> tuple[int, int, bool] | None:
         unbounded = len(text)
         end = label_start(text, at, is_gap, unbounded)
+        # A quoted subscript (`config['password'] = ...`): the `]` is not part of the key.
+        if end > 1 and text[end - 1] == "]" and is_quote(text[end - 2]):
+            end -= 1
         quote = text[end - 1] if end > 0 and is_quote(text[end - 1]) else ""
         escaped = False
         if quote:
@@ -641,10 +646,91 @@ def _prepare_key_before(rule: dict[str, Any]) -> Callable[[str, int], Range | No
             key = text[start:end]
             if is_mnemonic_key(key) or is_localized_password(key):
                 return None
-            return start, end
-        return localized, end
+            return start, end, bool(quote)
+        return localized, end, bool(quote)
 
     return key_before
+
+
+def _skip_units(text: str, at: int, test: CharTest) -> int:
+    """The end of the run of units that satisfy `test`, starting at `at`."""
+    while at < len(text) and test(text[at]):
+        at += 1
+    return at
+
+
+@dataclass(frozen=True)
+class _Value:
+    start: int
+    stop: int
+    restart: int
+    closed: bool = True
+    bracketed: bool = False
+    # The end of the old shape of a widened value (-1 for none): when the widened value is kept, the old range
+    # is still output.
+    fallback: int = -1
+
+
+def _bracket_end(text: str, at: int, limit: int, is_open: CharTest, is_close: CharTest) -> int:
+    """The end (after the matching bracket) of the bracketed value that opens at `at`, or -1: `{ [` count up,
+    `} ]` count down, double-quoted strings (with backslash escapes) are skipped;
+    -1 when the bracket or a string is not closed before `limit`."""
+    depth = 0
+    in_string = False
+    i = at
+    while i < limit:
+        unit = text[i]
+        if in_string:
+            if unit == "\\":
+                i += 1
+            elif unit == '"':
+                in_string = False
+        elif unit == '"':
+            in_string = True
+        elif is_open(unit):
+            depth += 1
+        elif is_close(unit):
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return -1
+
+
+def _prepare_block_end(rule: dict[str, Any]) -> Callable[[str, int, int], int]:
+    """The end of the YAML block scalar whose header (`|` or `>`, up to two indicator units, spaces) starts at
+    `at` and ends the line, for a key that starts at `key_start`: the end of the last line below the key
+    line's indentation that is not blank, or -1 when there is no header or no such line."""
+    is_mark = char_test(rule["markChar"])
+    is_break = char_test(rule["breakChar"])
+    is_indent = char_test(rule["indentChar"])
+
+    def block_end(text: str, at: int, key_start: int) -> int:
+        head = at + 1
+        while head - at <= 2 and head < len(text) and is_mark(text[head]):
+            head += 1
+        head = _skip_units(text, head, is_indent)
+        if head >= len(text) or not is_break(text[head]):
+            return -1
+        line_start = key_start
+        while line_start > 0 and not is_break(text[line_start - 1]):
+            line_start -= 1
+        key_indent = _skip_units(text, line_start, is_indent) - line_start
+        end = -1
+        line = head + 1
+        while line <= len(text):
+            indent_end = _skip_units(text, line, is_indent)
+            line_end = indent_end
+            while line_end < len(text) and not is_break(text[line_end]):
+                line_end += 1
+            if line_end > indent_end:
+                if indent_end - line <= key_indent:
+                    break
+                end = line_end
+            line = line_end + 1
+        return end
+
+    return block_end
 
 
 def prepare_key_pairs(rule: dict[str, Any]) -> Scanner:
@@ -654,15 +740,17 @@ def prepare_key_pairs(rule: dict[str, Any]) -> Scanner:
     classes = run_classes(rule)
     is_kept = _prepare_kept_value(rule)
     key_before = _prepare_key_before(rule)
+    block_end = _prepare_block_end(rule)
     is_ident = char_test(rule["identChar"])
+    is_gap = char_test(rule["gapClass"])
+    is_quote = char_test(rule["quoteChar"])
+    is_open = char_test(rule["openChar"])
+    is_close = char_test(rule["closeChar"])
+    is_block_start = char_test(rule["blockChar"])
+    is_break = char_test(rule["breakChar"])
     value_limit = rule["valueLimit"]
     lookback = rule["labelLookback"]
     kept_max = rule["keptMaxLength"]
-
-    def quoted_end(text: str, start: int, match: re.Match[str]) -> int | None:
-        limit = min(len(text), start + value_limit)
-        closing = closing_quote(text, start, match.group(2), len(match.group(1)), limit)
-        return None if closing is None else closing[0] - closing[1]
 
     def query_end(text: str, next_amp: Callable[[int], int], label: int, value: Range) -> int:
         before = text[label - 1] if label > 0 else ""
@@ -675,6 +763,74 @@ def prepare_key_pairs(rule: dict[str, Any]) -> Scanner:
         ranges: list[Range] = []
         run_end_of = remembered_run_end(text, classes)
         next_amp = remembered_ampersand(text)
+        # The end of the last bracketed value or block: one that opens inside it is read as a plain run.
+        covered = [0]
+
+        def open_value(start: int) -> _Value:
+            return _Value(start, len(text), len(text), closed=False)
+
+        def read_quoted(start: int, quote: str, layers: int, origin: int) -> _Value:
+            # A triple quote, a value read from the next line and a doubled quote that the old rule closed
+            # earlier let the search go on inside the value, so a pair inside it is still found.
+            limit = min(len(text), start + value_limit)
+            if layers == 0 and text[start : start + 2] == quote * 2:
+                close = text.find(quote * 3, start + 2, min(len(text), limit + 2))
+                if close == -1 or close >= limit:
+                    return open_value(start + 2)
+                return _Value(start + 2, close, origin)
+            closing = closing_quote(text, start, quote, layers, limit, True)
+            if closing is None:
+                return open_value(start)
+            stop = closing[0] - closing[1]
+            early = closing_quote(text, start, quote, layers, limit)
+            early_stop = start if early is None else early[0] - early[1]
+            restart = max(early_stop, start) if start == origin else origin
+            fallback = early_stop if start == origin and early_stop != stop else -1
+            return _Value(start, stop, restart, fallback=fallback)
+
+        def read_bracketed(start: int, key_start: int) -> _Value:
+            end = _bracket_end(text, start, min(len(text), start + value_limit), is_open, is_close)
+            # A bracket that is not closed reaches to the end of its line; the plain run of the same start
+            # (the old value) stays inside the range either way.
+            if end == -1:
+                end = start
+                while end < len(text) and not is_break(text[end]):
+                    end += 1
+            label = label_start(text, key_start, is_ident, lookback)
+            stop = max(end, query_end(text, next_amp, label, (start, run_end_of(start))))
+            covered[0] = stop
+            return _Value(start, stop, start, bracketed=True)
+
+        def read_value(match: re.Match[str], key_start: int, key_quote: bool, start: int) -> _Value | None:
+            separator = match.start()
+            quote = match.group(2)
+            layers = len(match.group(1) or "")
+            is_colon = text[separator] == ":" and text[separator + 1 : separator + 2] != "="
+            is_next_line = key_quote and is_colon and start < len(text) and is_break(text[start])
+            if quote is None and is_next_line:
+                # A quoted key, a colon and a line break: the value may start on the next line.
+                after = _skip_units(text, start, is_gap)
+                unit = text[after] if after < len(text) else ""
+                if unit and is_quote(unit):
+                    quote, layers, start = unit, 0, after + 1
+                elif unit and is_open(unit):
+                    start = after
+            if quote is not None:
+                return read_quoted(start, quote, layers, match.end())
+            unit = text[start] if start < len(text) else ""
+            if unit and is_open(unit) and start >= covered[0]:
+                return read_bracketed(start, key_start)
+            if unit and start >= covered[0] and is_colon and is_block_start(unit):
+                end = block_end(text, start, key_start)
+                if end != -1:
+                    covered[0] = end
+                    return _Value(start, end, start)
+            run_stop = run_end_of(start)
+            if run_stop == start:
+                return None
+            label = label_start(text, key_start, is_ident, lookback)
+            return _Value(start, query_end(text, next_amp, label, (start, run_stop)), start)
+
         position = 0
         while (match := search_from(pattern, text, position)) is not None:
             start = match.end()
@@ -682,31 +838,35 @@ def prepare_key_pairs(rule: dict[str, Any]) -> Scanner:
             key = key_before(text, match.start())
             if key is None:
                 continue
-            key_text = text[key[0] : key[1]]
+            key_start, key_end, key_quote = key
+            key_text = text[key_start:key_end]
             verdict = key_verdict(key_text)
             if verdict == "none":
                 continue
-            is_quoted = match.group(2) is not None
-            quoted_stop = quoted_end(text, start, match) if is_quoted else None
-            if is_quoted and quoted_stop is None:
-                if start < len(text) and not is_placeholder_value(text, start, len(text)):
-                    ranges.append((start, len(text)))
-                break
-            run_stop = start if is_quoted else run_end_of(start)
-            if not is_quoted and run_stop == start:
+            value = read_value(match, key_start, key_quote, start)
+            if value is None:
                 position = match.start() + 1
                 continue
-            if quoted_stop is not None:
-                stop = quoted_stop
-            else:
-                label = label_start(text, key[0], is_ident, lookback)
-                stop = query_end(text, next_amp, label, (start, run_stop))
-            is_secret = stop > start and not is_placeholder_value(text, start, stop)
-            is_short = stop - start <= kept_max
-            if not is_secret or (is_short and is_kept(key_text, text[start:stop], verdict)):
+            if not value.closed:
+                if value.start < len(text) and not is_placeholder_value(text, value.start, len(text)):
+                    ranges.append((value.start, len(text)))
+                break
+            begin = value.start
+
+            def redacts(stop: int) -> bool:
+                if stop <= begin or is_placeholder_value(text, begin, stop):
+                    return False
+                is_stand_in = stop - begin <= kept_max and not value.bracketed
+                return not (is_stand_in and is_kept(key_text, text[begin:stop], verdict))
+
+            # A widened value never vetoes what the old shape of the value hid.
+            stop = value.stop
+            if not redacts(stop) and value.fallback >= 0:
+                stop = value.fallback
+            if not redacts(stop):
                 continue
-            ranges.append((start, stop))
-            position = max(stop, start) if is_quoted else start
+            ranges.append((begin, stop))
+            position = max(value.restart, position)
         return ranges
 
     return scan

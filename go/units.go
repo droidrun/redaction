@@ -129,8 +129,9 @@ func wordBefore(units []uint16, at int, gap *unitSet) string {
 	return foldString(units[start:end])
 }
 
-// closingQuote is the end of a value that opened at from, or -1 when no quote closes it.
-func closingQuote(units []uint16, from int, quote uint16, layers int, limit int) int {
+// closingQuote is the end of a value that opened at from, or -1 when no quote closes it. With doubled, an
+// unescaped quote immediately followed by the same quote is part of the value (SQL string doubling).
+func closingQuote(units []uint16, from int, quote uint16, layers int, limit int, doubled bool) int {
 	for i := from; i < limit; i++ {
 		if units[i] != quote {
 			continue
@@ -139,9 +140,14 @@ func closingQuote(units []uint16, from int, quote uint16, layers int, limit int)
 		for i-run-1 >= from && units[i-run-1] == backslash {
 			run++
 		}
-		if (layers == 0 && run%2 == 0) || (layers != 0 && run == layers) {
-			return i - run
+		if !((layers == 0 && run%2 == 0) || (layers != 0 && run == layers)) {
+			continue
 		}
+		if doubled && layers == 0 && run == 0 && i+1 < len(units) && units[i+1] == quote {
+			i++
+			continue
+		}
+		return i - run
 	}
 	return -1
 }
