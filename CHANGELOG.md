@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-08)
 
 ### Now visible
 
@@ -16,6 +16,7 @@
 - Opt-in `pii` adds `geo`: a latitude and longitude pair with at least four decimals each, in range (`52.520008, 13.404954`). A pair with fewer decimals, and a pair where both values are below 1 (`0.5000, 0.2500`), stays.
 - Opt-in `pii` adds `address`: the value after a label (`address`, `street`, `Adresse`, `Anschrift`, `home address`, `shipping address`, `street address`, `billing address`) and `:` or `=`, up to the end of the line or the closing quote. The value has no length limit and ends at the end of the line or the closing quote of its kind (an escaped quote stays inside). The rule does not fire after `ip`, `bind`, `server`, `listen`, `host`, `remote`, `local`, `mac`, `email`, `wallet`, `memory` or `base` (`mac-address:`, `ip_address:`, `email address:`).
 - Opt-in `pii` adds `dob`: a date after `DOB`, `date of birth`, `birthday`, `born on`, `Geburtsdatum` or `geb.` (`DOB: 1990-05-12`, `born on March 12, 1990`). A year alone and a date without a label stay.
+- With `pii`, a seed phrase after an address label is masked as `address` (0.5.0 masked it as `mnemonic`), and an email under an address label also hides the rest of the line, a closing quote included.
 - Opt-in `pii` adds `ssn`: a US Social Security number `AAA-GG-SSSS` (area not 000, 666 or 9xx, group not 00, serial not 0000), and nine bare digits after an `SSN` label.
 - Without `pii`, the six rules above change nothing.
 - `strict` (also with `pii`) masks a secret that follows a secret word in prose without `:`, `=` or `=>`, when the value holds a digit or a symbol: `the password hunter2 was rejected`, `my password is hunter2`, `set the password to Temp2026x`, `enter pin 4821`. The words are `password`, `passwd`, `passphrase`, `secret`, `token`, `pin`, `api key`, `access token` and `auth token`. Trailing punctuation is not part of the value (`my password is hunter2!` keeps the `!`) and is no evidence (`password is required!` stays), a word of the list before the value does not hide it (`secret token hunter2`), and a seed phrase after the word stays one masked phrase. Ordinary text such as `the password field is required` and `password reset link sent` stays. `compat` is unchanged.
